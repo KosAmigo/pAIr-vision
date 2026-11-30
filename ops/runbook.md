@@ -95,7 +95,7 @@ RunPod PyTorch 템플릿 Pod 의 JupyterLab 에 총괄 노트북을 복사해 �
 - **결과(2026-11-30, 팀원 계정 Pod): 통과** - 프록시 경유 `/healthz`·`/readyz`(gpu:true)·WebSocket 연결 성공. 이 PC 에서 손 없는 책상 사진 25장 재생 → `HANDS_OUT` 시작·끝 이벤트 → 서명 콜백이 터널로 백엔드에 도착해 `404 UNKNOWN_SESSION_KEY`(재생기의 임의 세션이라 정상). 같은 주소로 틀린 서명을 보내면 `403 BAD_SIGNATURE` 라서, 서버 콜백은 서명 검증을 통과한 것이다.
 - **테스트 회차 실기기 통과(2026-11-30)**: 사용자가 PC 웹캠 + 휴대폰으로 입장·QR·서버 연결 점검(업로드 지연 약 5ms)·사진 처리(휴대폰 사진 처리 지연 평균 약 0.06초)까지 모든 테스트를 직접 확인했다.
 - **확정하지 않은 것: 모델 정확도(오탐·미탐)와 규칙 기준값.** 오늘 이후 실사진·실응시로 계속 시험한다.
-- 남은 일: (템플릿 방식은 §6-7) Pod 를 새로 만들면 프록시 주소(`<pod id>-8000.proxy.runpod.net`)가 바뀌므로 백엔드 `PAIR_VISION_INFERENCE_URL` 을 다시 넣어야 한다(고정 방법 미정). 백엔드 `/readyz` 주기 감시 로그 확인.
+- Pod 를 새로 만들면 프록시 주소(`<pod id>-8000.proxy.runpod.net`)가 바뀐다 → §6-7 의 주소 자동 등록으로 해결(2026-11-30). 백엔드 `/readyz` 주기 감시 로그 확인.
 
 ### 6-7. RunPod 템플릿으로 자동 기동 (노트북 없이, 2026-11-30 작성 · 실제 Pod 미검증)
 - 목적: Pod 를 켤 때마다 노트북에 키·콜백을 입력하지 않는다. 값은 RunPod 에 한 번 저장하고 Pod 가 켜지면 서버가 자동으로 뜬다.
@@ -115,8 +115,9 @@ RunPod PyTorch 템플릿 Pod 의 JupyterLab 에 총괄 노트북을 복사해 �
 
     `VISION_DETECTOR=real`·`VISION_MODELS_DIR`·`VISION_BATCH=1`·포트는 `start.sh` 가 기본값으로 넣으므로 적지 않아도 된다.
 - **3) Pod 만들기**: 이 템플릿을 고른다. `pod_entry.sh` 가 값을 확인하고(없거나 16자 미만이거나 콜백 주소 형태가 틀리면 바로 멈춤) RunPod 기본 서비스(Jupyter·SSH)를 띄운 뒤 `start.sh` 로 준비·서버 실행을 한다. 첫 기동은 패키지·모델 설치로 수 분 걸린다.
-- **확인**: Jupyter 터미널에서 `tail -f ~/pair-vision-work/vision.log`. 로그 첫 줄에 백엔드 `PAIR_VISION_INFERENCE_URL` 에 넣을 주소가 나온다. 밖에서는 `https://<pod id>-8000.proxy.runpod.net/healthz` → 200.
+- **확인**: Jupyter 터미널에서 `tail -f ~/pair-vision-work/vision.log`. 로그 첫 부분에 이 Pod 의 주소가 나온다(자동 등록을 쓰면 백엔드에 직접 넣을 필요 없음). 밖에서는 `https://<pod id>-8000.proxy.runpod.net/healthz` → 200.
 - 서버가 죽어도 Pod 는 켜진 채 기다린다(로그 확인용). 고친 뒤 Pod 를 Restart 하면 코드도 `git pull` 로 갱신된다.
 - 콜백 없이 연결만 시험할 때는 `VISION_ALLOW_NO_CALLBACK=1`. 운영에서는 쓰지 않는다.
-- 주의: Pod 를 **새로 만들면** 프록시 주소가 바뀐다 → 백엔드 `APP_SECRET_YML` 의 `PAIR_VISION_INFERENCE_URL` 을 고치고 재배포. 같은 Pod 를 Stop/Start 하면 주소는 그대로다.
+- **주소 자동 등록 (2026-11-30)**: Pod 를 새로 만들면 프록시 주소가 바뀌지만, 서버가 모델 적재 뒤 자기 주소(`https://$RUNPOD_POD_ID-8000.proxy.runpod.net`)를 백엔드 `POST /internal/vision/register` 에 콜백 비밀로 서명해 알리고 60초마다 반복한다(백엔드 재시작 대비). 백엔드 `APP_SECRET_YML` 에 `PAIR_VISION_INFERENCE_REGISTRATION: true` 를 한 번 넣어 두면 `PAIR_VISION_INFERENCE_URL` 은 비워 둬도 되고 재배포가 필요 없다. 등록 주소는 `VISION_CALLBACK_URL` 의 `/events` 를 `/register` 로 바꿔 만든다(`VISION_REGISTER_URL` 로 바꿀 수 있음). 끄기 `VISION_REGISTER=0`, 주기 `VISION_REGISTER_INTERVAL_S`(기본 60, 최소 5). 서버 로그에 `백엔드에 주소 등록 완료` 가 나오면 성공, `주소 등록 거절 status=404` 면 백엔드 등록 스위치가 꺼진 것이다.
+- 백엔드는 RunPod 프록시 주소 형태(`https://<pod id>-<port>.proxy.runpod.net`)만 받고, 180초 동안 다시 알리지 않으면 등록을 버린다. 그래도 같은 콜백 비밀을 아는 사람은 다른 RunPod Pod 주소를 등록할 수 있으므로 비밀은 RunPod Secrets·GitHub 시크릿에만 둔다. 같은 Pod 를 Stop/Start 하면 주소는 그대로다.
 - 미검증: 실제 RunPod Pod 에서 이 템플릿으로 띄운 적은 없다. 특히 시작 명령을 바꿨을 때 이미지의 `/start.sh` 로 Jupyter·SSH 가 살아나는지 처음 띄울 때 확인한다.

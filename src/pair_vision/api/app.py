@@ -18,6 +18,7 @@ from pair_vision.api.core import ApiError, Core
 from pair_vision.auth.bearer import BearerVerifier
 from pair_vision.config import Settings
 from pair_vision.evidence.callback import CallbackSender, EventSink, NullSender
+from pair_vision.evidence.registration import Registrar
 from pair_vision.metrics import Metrics
 from pair_vision.models.base import Detector
 from pair_vision.models.fake import create_detector
@@ -75,6 +76,15 @@ def build_core(
     )
 
 
+def _registrar(settings: Settings) -> Registrar | None:
+    """주소 자동 등록. 모델 적재가 끝난 뒤(lifespan 안)에 시작해 백엔드가 준비된 서버만 부르게 한다."""
+    if not settings.register_url:
+        return None
+    log.info("주소 자동 등록 사용: %s -> %s", settings.public_url, settings.register_url)
+    return Registrar(settings.register_url, settings.public_url, settings.callback_key_id,
+                     settings.callback_secret, httpx.AsyncClient(timeout=10.0))
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -96,6 +106,9 @@ def create_app(
         ]
         if isinstance(core.sink, CallbackSender):
             tasks.append(asyncio.create_task(core.sink.run()))
+        registrar = _registrar(settings)
+        if registrar is not None:
+            tasks.append(asyncio.create_task(registrar.run(settings.register_interval_s)))
         try:
             yield
         finally:
@@ -106,6 +119,8 @@ def create_app(
                     await task
             if isinstance(core.sink, CallbackSender):
                 await core.sink.close()
+            if registrar is not None:
+                await registrar.close()
             core.detector.close()
 
     app = FastAPI(title="pAIr vision", version=settings.version, lifespan=lifespan,

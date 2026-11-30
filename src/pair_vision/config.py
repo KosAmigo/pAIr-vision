@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from pair_vision.evidence.registration import public_url_from_env, register_url_from_callback
+
 
 class ConfigError(ValueError):
     pass
@@ -21,12 +23,27 @@ def _fp16_skip(raw: str) -> frozenset[str]:
     return names
 
 
+def _registration(env: Mapping[str, str], callback_url: str) -> tuple[str, str]:
+    """(공개 주소, 등록 주소). 끄기: VISION_REGISTER=0. 공개 주소를 모르면(RunPod 밖) 등록하지 않는다."""
+    if env.get("VISION_REGISTER", "1").strip() in ("0", "false", "False"):
+        return "", ""
+    public_url = public_url_from_env(env)
+    if not public_url:
+        return "", ""
+    register_url = env.get("VISION_REGISTER_URL", "").strip() or register_url_from_callback(callback_url)
+    return public_url, register_url
+
+
 @dataclass(frozen=True)
 class Settings:
     api_keys: tuple[str, ...]
     callback_url: str = ""
     callback_key_id: str = "k1"
     callback_secret: str = ""
+    # 주소 자동 등록(evidence/registration.py). register_url 이 비면 등록하지 않는다
+    public_url: str = ""
+    register_url: str = ""
+    register_interval_s: float = 60.0
     max_sessions: int = 40  # 계약 §3-3: 실측(M4·M5) 전 임시값
     rules_path: str = "configs/rules.default.yaml"
     detector: str = "fake"
@@ -60,11 +77,17 @@ class Settings:
         secret = env.get("VISION_CALLBACK_SECRET", "")
         if url and not secret:
             raise ConfigError("VISION_CALLBACK_URL 을 쓰려면 VISION_CALLBACK_SECRET 이 필요합니다.")
+        public_url, register_url = _registration(env, url)
+        if register_url and not secret:
+            raise ConfigError("주소 등록(VISION_REGISTER_URL)을 쓰려면 VISION_CALLBACK_SECRET 이 필요합니다.")
         return cls(
             api_keys=keys,
             callback_url=url,
             callback_key_id=env.get("VISION_CALLBACK_KEY_ID", "k1"),
             callback_secret=secret,
+            public_url=public_url,
+            register_url=register_url,
+            register_interval_s=max(5.0, float(env.get("VISION_REGISTER_INTERVAL_S", "60"))),
             max_sessions=int(env.get("VISION_MAX_SESSIONS", "40")),
             rules_path=env.get("VISION_RULES_PATH", "configs/rules.default.yaml"),
             detector=env.get("VISION_DETECTOR", "fake"),

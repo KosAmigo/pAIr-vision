@@ -45,7 +45,7 @@ main() {
   local log_dir="${WORK:-$HOME/pair-vision-work}"
   mkdir -p "$log_dir"
   echo "[pod_entry] 코드 $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo '?') | 로그 $log_dir/vision.log"
-  echo "[pod_entry] 백엔드 PAIR_VISION_INFERENCE_URL: https://${RUNPOD_POD_ID:-<pod id>}-8000.proxy.runpod.net"
+  echo "[pod_entry] 이 Pod 주소: https://${RUNPOD_POD_ID:-<pod id>}-8000.proxy.runpod.net (모델 적재 뒤 백엔드에 자동 등록, VISION_REGISTER=0 이면 끔)"
   # 서버가 죽으면 Pod 도 끝나지 않게 기다린다(로그를 볼 수 있도록). 다시 띄우려면 Pod 를 Restart 한다
   if ! bash "$ROOT/tools/runpod/start.sh" 2>&1 | tee -a "$log_dir/vision.log"; then
     echo "[pod_entry] 서버가 멈췄습니다. 위 로그를 확인한 뒤 Pod 를 Restart 하세요." >&2

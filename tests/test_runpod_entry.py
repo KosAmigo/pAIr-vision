@@ -24,7 +24,9 @@ def run_check(**overrides: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("VISION_")}
     env.update({**GOOD, **overrides, "POD_ENTRY_CHECK_ONLY": "1"})
     env = {k: v for k, v in env.items() if v != ""}
-    return subprocess.run([BASH, str(SCRIPT)], env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    return subprocess.run(
+        [BASH, str(SCRIPT)], check=False, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30
+    )
 
 
 def test_passes_when_all_values_present():
