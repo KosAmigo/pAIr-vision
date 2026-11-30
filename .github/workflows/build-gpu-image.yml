@@ -1,0 +1,64 @@
+# main 푸시(또는 수동 실행) 때 GPU 이미지를 빌드해 GHCR 비공개 저장소에 올린다.
+#   ghcr.io/kosamigo/pair-vision:gpu  (RunPod Pod 가 쓰는 태그)
+#   ghcr.io/kosamigo/pair-vision:<커밋 sha 앞 12자리>  (되돌리기·추적용)
+# 이미지에는 서버 코드와 모델 가중치가 들어간다. 패키지(이미지) 공개 범위는 GitHub 에서 처음 올라간 뒤 "Private" 인지 확인한다(운영 절차는 ops/runbook.md).
+name: build-gpu-image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-gpu-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/kosamigo/pair-vision
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # 무료 러너 디스크는 약 14GB 여유뿐이다. 빌드(베이스 ~6GB + torch + 모델 ~2GB)가 넘치지 않게 안 쓰는 큰 도구를 지운다.
+      - name: 디스크 공간 확보
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 태그 계산
+        id: tags
+        run: |
+          echo "sha=$(echo "$GITHUB_SHA" | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.gpu
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.IMAGE }}:gpu
+            ${{ env.IMAGE }}:${{ steps.tags.outputs.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max,ignore-error=true

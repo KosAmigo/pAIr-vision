@@ -8,7 +8,9 @@
 - [ ] 콜백 비밀 키 번호(`k1`/`k2`) 가 백엔드와 같은지 확인
 - [ ] 규칙 값(`configs/rules.default.yaml`)과 `version` 확인
 
-## 1. 시험 시작 전 (RunPod 기동)  — 이미지·환경 변수는 확정, RunPod 템플릿·기동 API 는 TODO(설계 §11-1)
+## 1. 시험 시작 전 (RunPod 기동)
+> **운영(배포 백엔드)은 §7 의 콘솔 버튼 방식이 기본이다**(2026-11-30 결정, 구현·실검증 전). 관리자가 사이트 콘솔에서 "켜기"를 누르고 "준비됨"이 뜨면 아래 2~4번 확인만 한다(콘솔 상태가 `/readyz`·주소 등록을 이미 확인한다). 0~1번(이미지·Pod 직접 만들기)은 **로컬 시험·직접 기동용**으로 남는다(§6).
+
 0. 이미지: `docker build --build-arg UV_EXTRAS="--extra real" --build-arg BASE_IMAGE=<CUDA 런타임+Python 3.12> -t pair-vision:gpu .` (**아직 빌드해 보지 못함**). 가중치 5개(`dfine-small-coco/` `owlv2-base-patch16-ensemble/` `hand_landmarker.task` `face_landmarker.task` `pose_landmarker_lite.task`)는 RunPod 네트워크 볼륨에 두고 `VISION_MODELS_DIR` 로 가리킨다. sha256 은 `configs/models.lock` 과 시작할 때 대조된다.
 0-1. 환경 변수: `VISION_DETECTOR=real`, `VISION_MODELS_DIR`, `VISION_API_KEY`, `VISION_CALLBACK_URL`, `VISION_CALLBACK_SECRET`(RunPod 시크릿). 모델 적재에 수십 초 걸리므로 시험 30분 전에 올린다.
 1. 인스턴스 기동, 컨테이너 시작
@@ -24,7 +26,7 @@
 
 ## 3. 교체·종료
 - 무중단 교체: `POST /v1/admin/drain` → `/readyz` 의 `sessions` 가 0 이 될 때까지 대기 → 종료 (drain 중에도 `/readyz` 는 200 이고 `draining:true`)
-- 시험 종료: 백엔드가 각 세션에 `end` 를 호출했는지(`sessions` 0) 확인 후 인스턴스를 내린다
+- 시험 종료: 백엔드가 각 세션에 `end` 를 호출했는지(`sessions` 0) 확인 후 인스턴스를 내린다. **운영은 콘솔의 "끄기"(§7-2)**: 시험 중 응시자가 있으면 경고·409 가 나오므로 0명을 확인하고 끈다. 잊어도 응시자 0명이 1시간 이어지면 자동으로 꺼진다. 콘솔로 끄면 Pod 가 Terminate 되어 Pod 는 사라진다(다음엔 새로 켠다).
 - 종료 전 콜백 대기 큐(`pair_vision_callback_queue_size`)가 0 인지 확인 — 남아 있으면 마지막 이벤트가 유실된다
 
 ## 4. 시험 뒤
@@ -39,6 +41,7 @@
 - 롤백: 서버 모델 문제는 백엔드 스위치를 끄는 것으로 되돌린다(설계 §14-3). 서버가 죽어도 시험은 계속되고 감독 중단으로 기록된다.
 
 ## 6. 팀원용: RunPod 에 실제 모델 올려 보기 (GPU 는 아직 한 번도 안 돌려 봤다)
+> §6-4~6-7(노트북·템플릿)은 **로컬 백엔드·터널 시험과 직접 기동용**으로 그대로 둔다. 배포 서비스의 시험 날 켜기·끄기는 §7.
 1. **이미지 만들기**(이 PC 에서 CPU 로 빌드·실행은 확인됨, 19.6GB): 저장소 `main` 에서
    `docker build --build-arg UV_EXTRAS="--extra real" -t <레지스트리>/pair-vision:real .`
    Linux 용 PyPI torch 에 CUDA 라이브러리가 들어 있어서 기본 베이스(`python:3.12-slim`)로도 GPU 가 잡힐 것으로 본다(**미검증**). 안 잡히면 `--build-arg BASE_IMAGE=<CUDA 런타임+Python 3.12 이미지>` 를 준다.
@@ -121,3 +124,47 @@ RunPod PyTorch 템플릿 Pod 의 JupyterLab 에 총괄 노트북을 복사해 �
 - **주소 자동 등록 (2026-11-30)**: Pod 를 새로 만들면 프록시 주소가 바뀌지만, 서버가 모델 적재 뒤 자기 주소(`https://$RUNPOD_POD_ID-8000.proxy.runpod.net`)를 백엔드 `POST /internal/vision/register` 에 콜백 비밀로 서명해 알리고 60초마다 반복한다(백엔드 재시작 대비). 백엔드 `APP_SECRET_YML` 에 `PAIR_VISION_INFERENCE_REGISTRATION: true` 를 한 번 넣어 두면 `PAIR_VISION_INFERENCE_URL` 은 비워 둬도 되고 재배포가 필요 없다. 등록 주소는 `VISION_CALLBACK_URL` 의 `/events` 를 `/register` 로 바꿔 만든다(`VISION_REGISTER_URL` 로 바꿀 수 있음). 끄기 `VISION_REGISTER=0`, 주기 `VISION_REGISTER_INTERVAL_S`(기본 60, 최소 5). 서버 로그에 `백엔드에 주소 등록 완료` 가 나오면 성공, `주소 등록 거절 status=404` 면 백엔드 등록 스위치가 꺼진 것이다.
 - 백엔드는 RunPod 프록시 주소 형태(`https://<pod id>-<port>.proxy.runpod.net`)만 받고, 180초 동안 다시 알리지 않으면 등록을 버린다. 그래도 같은 콜백 비밀을 아는 사람은 다른 RunPod Pod 주소를 등록할 수 있으므로 비밀은 RunPod Secrets·GitHub 시크릿에만 둔다. 같은 Pod 를 Stop/Start 하면 주소는 그대로다.
 - 미검증: 실제 RunPod Pod 에서 이 템플릿으로 띄운 적은 없다. 특히 시작 명령을 바꿨을 때 이미지의 `/start.sh` 로 Jupyter·SSH 가 살아나는지 처음 띄울 때 확인한다.
+
+## 7. 콘솔에서 추론 서버 켜기·끄기 (배포 백엔드, 2026-11-30 결정)
+> 의도: `docs/intent/vision-server-console-toggle.md`. **상태: 설계·문서만 있고 구현·실검증 전이다.** 실제 RunPod 에서 도커 이미지로 Pod 를 켠 적이 없고, 콘솔 버튼·백엔드 API 도 구현 중이다. 아래에서 **[구현 세션 결과로 확인 필요]** 는 다른 세션(추론 서버·백엔드·프론트)의 결과로 이름·위치를 맞춰야 하는 곳이다.
+> 목적: 관리자만 사이트 콘솔 버튼으로 추론 서버(RunPod GPU)를 켜고 끈다. 노트북·키·주소 입력이 없다. 백엔드가 RunPod API 로 Pod 를 만들고(Terminate 로 지움) 켜진 시간만 과금된다.
+
+### 7-1. 처음 한 번 준비 (사람이 한다, 비밀은 RunPod Secrets·백엔드 시크릿에만)
+1. **RunPod Secrets**(왼쪽 메뉴 Secrets → Create Secret): `vision_api_key`(백엔드 `PAIR_VISION_INFERENCE_KEY` 와 같은 값), `vision_callback_secret`(백엔드 `PAIR_VISION_EVENT_HMAC_SECRET` 과 같은 값). §6-7 에서 이미 만들었으면 그대로 쓴다. Pod 의 환경 변수가 `{{ RUNPOD_SECRET_vision_api_key }}`·`{{ RUNPOD_SECRET_vision_callback_secret }}` 로 이 이름을 참조하므로 **이름을 바꾸지 않는다**.
+2. **도커 이미지**: `ghcr.io/kosamigo/pair-vision:gpu` 를 GitHub Actions 가 빌드해 GHCR 에 올린다(**비공개** — 서버 코드와 모델 가중치가 들어 있다. 학습 데이터 이용 조건은 확인 전). 첫 빌드가 성공했는지 Actions 에서 확인한다. [구현 세션 결과로 확인 필요: 워크플로 이름·트리거(main 푸시/수동), 이미지 크기]
+3. **RunPod 레지스트리 인증**: 비공개 이미지를 RunPod 가 받으려면 GHCR 인증이 필요하다. GitHub 에서 `read:packages` 권한만 준 토큰(PAT)을 만들고, RunPod Settings 의 Container Registry Auth 에 사용자 이름·토큰으로 등록한다. 등록 뒤 나오는 **인증 ID** 를 백엔드 `PAIR_VISION_RUNPOD_REGISTRY_AUTH_ID` 로 쓴다. (RunPod 화면 항목 이름은 확인 필요.)
+4. **배포 백엔드 시크릿**(`APP_SECRET_YML`): 아래를 넣고 재배포한다. 값은 git·로그·브라우저에 남기지 않는다.
+   - `PAIR_VISION_RUNPOD_API_KEY`: RunPod API 키(RunPod Settings → API Keys. Pod 생성·삭제 권한만 필요한 범위로). 
+   - `PAIR_VISION_RUNPOD_REGISTRY_AUTH_ID`: 위 3번의 인증 ID.
+   - `PAIR_VISION_INFERENCE_REGISTRATION: true`: Pod 가 켜지면 자기 주소를 백엔드에 자동 등록(§6-7 "주소 자동 등록"). `PAIR_VISION_INFERENCE_URL` 은 비워 둔다.
+   - `PAIR_VISION_INFERENCE_KEY`, `PAIR_VISION_EVENT_HMAC_SECRET`: 위 1번 Secrets 와 같은 값. `PAIR_SERVER_VISION_ENABLED` 와 대상 회차 `server_vision` 은 기존대로(§0).
+   - [구현 세션 결과로 확인 필요: 위 설정 이름의 최종 목록(GPU 종류·클라우드 종류·자동 끄기 시간을 설정으로 빼는지), 시크릿 파일 위치]
+5. **Pod 에 들어가는 값**(백엔드가 자동으로 넣는다. 사람이 입력하지 않는다): 이미지 `ghcr.io/kosamigo/pair-vision:gpu`, 포트 8000, 환경 변수 `VISION_API_KEY`=`{{ RUNPOD_SECRET_vision_api_key }}`, `VISION_CALLBACK_SECRET`=`{{ RUNPOD_SECRET_vision_callback_secret }}`, `VISION_CALLBACK_URL`=`https://kosamigo.duckdns.org/internal/vision/events`. 컨테이너가 시작하면 서버가 저절로 뜬다(시작 명령을 따로 주지 않는다). [구현 세션 결과로 확인 필요: 이미지가 실제 환경 변수 기본값(`VISION_DETECTOR=real` 등)을 갖는지]
+
+### 7-2. 시험 날 순서
+1. 시험 **약 15분 전**까지(처음 쓰는 날은 30분 전) 관리자(ADMIN) 계정으로 사이트 콘솔에 로그인해 추론 서버 화면으로 간다. [구현 세션 결과로 확인 필요: 화면 위치·메뉴 이름] (매니저는 볼 수 없다.)
+2. 상태가 **꺼짐**인지 보고 **켜기**를 누른다. 상태가 **켜는 중**으로 바뀐다. 목표는 1~3분 안에 **준비됨**(이미지가 미리 만들어져 있어 설치가 없다. **실측 전이라 실제 시간은 미검증** — 첫 기동은 이미지 내려받기 때문에 더 걸릴 수 있다).
+3. **준비됨 확인**: 상태가 준비됨이고 GPU 이름이 보인다. 준비됨 = `/readyz` 의 `modelsLoaded`·`gpu` 가 true 이고 Pod 가 백엔드에 주소 등록까지 끝낸 상태다. 안 되면 §7-3.
+4. 시험을 진행한다. 화면에서 켜진 시간·지금까지 요금·시험 중 응시자 수를 볼 수 있다(§2 감시는 그대로).
+5. 시험이 끝나면(응시자 0명 확인, §3 의 콜백 큐 확인) **끄기**를 누른다. **응시자가 있으면 경고**가 뜨고 서버는 409 `ACTIVE_PARTICIPANTS` 로 거절한다. 그래도 꼭 꺼야 하면 강제로 끈다(`force`) — 진행 중인 응시자의 AI 감독이 중단되고 감독 중단으로 기록되므로 시험이 끝났을 때만 쓴다. 끄기는 Pod 를 **Terminate**(완전히 삭제, 끈 동안 비용 0)한다. 상태가 꺼짐이 될 때까지 본다.
+6. **자동 끄기**: 응시자 0명인 상태가 **1시간** 이어지면 백엔드가 알아서 끈다(화면에 자동 끄기 예정 시각 표시). 켜 놓고 시험을 안 열어도 1시간 뒤에 꺼진다. 시험 일정에 맞춰 사람 없이 켜지지는 않는다(자동 켜기는 하지 않는다).
+7. 회차 간격이 짧으면(1시간 안) 끄지 않아도 된다. 응시자가 있으면 자동으로 꺼지지 않는다.
+- 같은 날 연속 시험이면 끄지 않고 자동 끄기에 맡겨도 된다. 끄고 다시 켜면 새 Pod 라 주소가 바뀌지만 자동 등록으로 해결된다.
+
+### 7-3. 문제가 생겼을 때 확인할 것
+| 증상 | 확인 |
+|---|---|
+| 켜기 눌렀는데 오류 | 콘솔의 오류 이유. 백엔드 로그에서 RunPod API 응답(키·인증 ID 가 틀리면 401/403). `PAIR_VISION_RUNPOD_API_KEY`·`..._REGISTRY_AUTH_ID` 가 시크릿에 있는지 |
+| 계속 켜는 중 | RunPod 콘솔의 Pods 에서 Pod 상태. 이미지 받기 실패(GHCR 인증·토큰 만료·이미지 없음), GPU 확보 실패(재고 없음) 가 흔하다. 3분을 넘기면 끄고(Terminate) 다시 켠다 |
+| GPU 가 없다는 오류 | RunPod 의 해당 GPU 재고 부족. 시간을 두고 다시 누르거나 GPU 종류를 바꾼다(설정 가능 여부는 [구현 세션 결과로 확인 필요]). 안 되면 감독 없이 진행하고 감독 중단으로 기록(설계 §11-3) |
+| 준비됨이 안 됨(켜졌는데) | Pod 로그에서 `/readyz`: `modelsLoaded`·`gpu`. `gpu:false` 면 이미지·드라이버 문제. 로그의 `백엔드에 주소 등록 완료` 가 없고 `주소 등록 거절 status=404` 면 `PAIR_VISION_INFERENCE_REGISTRATION` 이 꺼진 것(§6-7), 서명 오류(403)면 `vision_callback_secret` 과 백엔드 `PAIR_VISION_EVENT_HMAC_SECRET` 이 다른 것 |
+| 끄기가 409 | 시험 중 응시자가 있다. 0명이 되길 기다리거나, 시험이 끝났으면 강제 끄기 |
+| 끄기 눌렀는데 Pod 가 남음 | RunPod 콘솔 Pods 에서 직접 Terminate(비용 방지). 백엔드가 못 지운 경우 상태가 오류로 남을 수 있다 |
+| 콘솔 상태와 RunPod 가 다름 | 백엔드 재시작 직후 등. RunPod 콘솔이 진실이다. 남은 Pod 가 있으면 지운다 [구현 세션 결과로 확인 필요: 재시작 뒤 Pod 를 다시 찾는지] |
+- 비용 점검: 시험이 없는 날 RunPod 콘솔에 Pod 가 살아 있으면 안 된다. 자동 끄기가 최후 안전장치이며, 시험 뒤 Pods 목록이 비어 있는지 한 번 본다.
+
+### 7-4. 기존 방식(§6-4~6-7)과의 관계
+- 노트북(§6-4~6-6)과 RunPod 템플릿 방식(§6-7)은 **로컬 백엔드·터널로 시험할 때와 직접 기동할 때**를 위해 그대로 남긴다. 콘솔 버튼은 **배포 백엔드(`kosamigo.duckdns.org`)용**이다.
+- 두 방식을 같은 시간에 쓰지 않는다(Pod 를 직접 만든 채 콘솔로 또 켜면 GPU 두 대가 과금되고 주소 등록이 서로 덮는다). 직접 만든 Pod 는 쓰고 나서 지운다.
+- 달라지는 점: 노트북·템플릿은 코드·가중치를 매번 받아 설치(수 분~수십 분)했고 사람이 값을 입력했다. 콘솔 방식은 미리 만든 이미지로 값 입력 없이 켠다.
+- 미검증 요약: (1) 이 이미지로 RunPod 에서 실제 Pod 를 켜 본 적 없음(GPU `gpu:true`·1~3분 목표 모두 미확인), (2) GHCR 비공개 이미지 + RunPod 레지스트리 인증, (3) 백엔드의 Pod 생성·Terminate·자동 끄기, (4) 콘솔 화면.

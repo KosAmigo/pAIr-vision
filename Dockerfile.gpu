@@ -1,0 +1,57 @@
+# syntax=docker/dockerfile:1
+# RunPod 용 GPU 이미지: 서버 코드 + real 의존성 + 모델 가중치(configs/models.lock)를 모두 넣어 둔다.
+# Pod 가 켜지면 설치·다운로드 없이 바로 서버가 뜬다(목표: 1~3분 안에 /readyz modelsLoaded·gpu true).
+#   빌드(저장소 루트): docker build -f Dockerfile.gpu -t ghcr.io/kosamigo/pair-vision:gpu .
+#   빌드는 GitHub Actions(.github/workflows/build-gpu-image.yml)가 한다.
+# 베이스: torch 2.6 + CUDA 12.4 + cuDNN 9 (2026-11-27 합격 시험 환경과 같은 torch 2.6 / cu124 계열, VISION_BATCH=1).
+#   다른 CUDA 가 필요하면 --build-arg BASE_IMAGE=... (torch 는 베이스 것을 그대로 쓰고, 바뀌면 빌드가 실패하게 고정한다).
+ARG BASE_IMAGE=pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+FROM ${BASE_IMAGE}
+
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 DEBIAN_FRONTEND=noninteractive \
+    HF_HUB_DISABLE_TELEMETRY=1
+WORKDIR /app
+
+# opencv·onnxruntime 이 요구하는 시스템 라이브러리(bootstrap.sh 와 같은 목록) + 시험·로그용 curl
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libgl1 libegl1 libgles2 libglib2.0-0 libxcb1 libsm6 libxext6 libxrender1 curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# 1) 의존성(real). torch·torchvision·torchaudio 는 베이스 것을 고정(constraints)해 pip 가 바꾸지 못하게 한다.
+COPY pyproject.toml ./
+RUN python - <<'PY'
+import tomllib
+p = tomllib.load(open("pyproject.toml", "rb"))["project"]
+open("/tmp/requirements.txt", "w").write("\n".join(p["dependencies"] + p["optional-dependencies"]["real"] + ["huggingface_hub"]) + "\n")
+PY
+RUN pip freeze | grep -iE '^(torch|torchvision|torchaudio)==' > /tmp/constraints.txt \
+ && cat /tmp/constraints.txt \
+ && pip install -r /tmp/requirements.txt -c /tmp/constraints.txt \
+ && pip uninstall -y onnxruntime onnxruntime-gpu \
+ && pip install -c /tmp/constraints.txt onnxruntime-gpu \
+ && python -c "import torch, transformers, fastapi, onnxruntime, rtmlib; print('torch', torch.__version__, '| ort', onnxruntime.__version__)"
+
+# 2) 모델 가중치: lock 의 파일을 받아 sha256 을 검증한다(맞지 않으면 빌드 실패). 서버 코드보다 먼저 -> 코드만 바뀌면 이 층은 재사용된다.
+COPY configs/models.lock ./configs/models.lock
+COPY src/pair_vision/models/lock.py ./src/pair_vision/models/lock.py
+COPY tools/runpod/setup_models.py ./tools/runpod/setup_models.py
+RUN mkdir -p src/pair_vision && touch src/pair_vision/__init__.py src/pair_vision/models/__init__.py \
+ && python tools/runpod/setup_models.py --models-dir /models --lock configs/models.lock
+
+# 3) 서버 코드
+COPY src ./src
+COPY configs ./configs
+COPY tools/runpod ./tools/runpod
+COPY README.md ./
+# 패키지로 설치하지 않고 PYTHONPATH=/app/src 로 쓴다(의존성은 위에서 끝냈고, 설정 파일 상대 경로가 /app 기준).
+RUN chmod +x tools/runpod/*.sh && PYTHONPATH=/app/src python -c "import pair_vision.api.app"
+
+# 이미지 기본값(계약): 비밀 3개(VISION_API_KEY, VISION_CALLBACK_SECRET, VISION_CALLBACK_URL)만 Pod 환경 변수로 받는다.
+# LD_LIBRARY_PATH: onnxruntime-gpu 가 베이스의 CUDA·cuDNN 라이브러리를 찾게 한다(RTMW 가 GPU 로 돌아야 /readyz gpu=true).
+ENV VISION_PREBUILT=1 VISION_DETECTOR=real VISION_BATCH=1 VISION_MODELS_DIR=/models \
+    VISION_RULES_PATH=/app/configs/rules.default.yaml VISION_MODELS_LOCK=/app/configs/models.lock \
+    PYTHONPATH=/app/src \
+    LD_LIBRARY_PATH=/opt/conda/lib:/usr/local/nvidia/lib:/usr/local/nvidia/lib64
+EXPOSE 8000
+# 진입점: 환경 변수 값 검사 -> 서버 기동 -> 모델 적재 뒤 백엔드에 주소 자동 등록(pod_entry.sh -> start.sh)
+CMD ["bash", "/app/tools/runpod/pod_entry.sh"]

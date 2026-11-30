@@ -48,6 +48,10 @@ docker build --build-arg UV_EXTRAS="--extra real" --build-arg BASE_IMAGE=<CUDA �
 
 > 실제 모델 이미지(`UV_EXTRAS="--extra real"`, 약 19.6GB)는 이 PC(Docker Desktop, CPU)에서 빌드해 `/readyz` `modelsLoaded:true` 와 사진 재생(`TABLET`·`SMARTWATCH` 이벤트, 분석 실패 0)까지 확인했다. 빌드로 찾아 고친 것: 시스템 라이브러리(`libegl1` `libgles2` `libxcb1` 등)와 `scipy`(OWLv2 전처리). **GPU(CUDA 베이스 이미지)로는 아직 빌드·실행하지 못했다** - RunPod 에서 `gpu:true` 를 확인해야 한다. Git Bash 에서 `docker run -e VISION_MODELS_DIR=/models` 를 쓸 때는 `MSYS_NO_PATHCONV=1` 이 필요하다(경로가 `C:/Program Files/Git/models` 로 바뀐다).
 
+### 배포 운영: 사이트 콘솔에서 켜기·끄기 (2026-11-30 결정, 구현·실검증 전)
+
+배포 서비스에서는 관리자(ADMIN)가 사이트 콘솔 버튼으로 추론 서버를 켜고 끈다. 백엔드가 RunPod API 로 `ghcr.io/kosamigo/pair-vision:gpu`(GHCR 비공개, GitHub Actions 빌드, 포트 8000, 컨테이너 시작 시 서버 자동 기동) Pod 를 만들고, 끄면 Pod 를 Terminate 한다. 응시자 0명이 1시간 이어지면 자동으로 꺼진다. 처음 한 번 준비(RunPod Secrets·레지스트리 인증·백엔드 시크릿)와 시험 날 순서는 `ops/runbook.md` §7. 노트북·RunPod 템플릿 방식(런북 §6-4~6-7)은 로컬 시험·직접 기동용으로 남는다. **미검증**: 이 이미지로 RunPod 에서 실제로 켜 본 적이 없다. 이미지 빌드 방법의 최종 형태는 구현 세션 결과로 확인 필요.
+
 콜백 수신기와 부하 재생기까지 보려면:
 
 ```powershell
