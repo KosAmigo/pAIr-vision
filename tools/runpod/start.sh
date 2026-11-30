@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 준비(bootstrap.sh)를 확인한 뒤 서버를 실행한다. RunPod 템플릿의 "Container Start Command" 로 써도 된다:
-#   bash /workspace/pAIr-vision/tools/runpod/start.sh
+# 준비(bootstrap.sh)를 확인한 뒤 서버를 실행한다. RunPod 템플릿으로 자동 기동하려면 이 파일이 아니라
+# tools/runpod/pod_entry.sh 를 쓴다(저장소 받기·환경 변수 확인·Jupyter 유지·로그 저장). 절차: ops/runbook.md §6-7
 # 필요한 환경 변수: VISION_API_KEY (필수), VISION_CALLBACK_URL·VISION_CALLBACK_SECRET (백엔드로 이벤트를 보낼 때)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
