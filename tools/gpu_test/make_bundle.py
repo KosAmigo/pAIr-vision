@@ -5,6 +5,7 @@
   있는 파일만)과 bundle-info.json(파일별 sha256)이 들어간다. 응시자 사진·키·비밀·.env·가상환경·캐시는 넣지 않는다.
 - 모델 파일 sha256 을 lock 과 대조한 뒤에만 묶는다(다르면 중단).
 - 노트북은 tools/gpu_test/notebook_cells.py 의 칸들로 만든다(zip 과 짝: 크기·sha256 이 노트북에 박힌다).
+  `--kind connect --notebook-only` 는 같은 zip 으로 백엔드 연결 시험 노트북(connect_cells.py)을 만든다.
 """
 
 from __future__ import annotations
@@ -105,8 +106,14 @@ def build_zip(out_dir: Path, models: Path) -> dict:
             "rules_version": info["rules_version"], "code_files": len(codes), "model_files": len(weights)}
 
 
-def build_notebook(out_dir: Path, bundle: dict) -> Path:
-    from notebook_cells import cells
+NOTEBOOKS = {"gpu-test": ("notebook_cells", NOTEBOOK_NAME), "connect": ("connect_cells", "pair_vision_connect.ipynb")}
+
+
+def build_notebook(out_dir: Path, bundle: dict, kind: str = "gpu-test") -> Path:
+    import importlib
+
+    module, name = NOTEBOOKS[kind]
+    cells = importlib.import_module(module).cells
 
     nb = {
         "cells": [
@@ -119,7 +126,7 @@ def build_notebook(out_dir: Path, bundle: dict) -> Path:
                      "language_info": {"name": "python"}},
         "nbformat": 4, "nbformat_minor": 5,
     }
-    path = out_dir / NOTEBOOK_NAME
+    path = out_dir / name
     path.write_text(json.dumps(nb, ensure_ascii=False, indent=1), encoding="utf-8")
     return path
 
@@ -129,6 +136,8 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--models-dir", default=str(ROOT / "models"))
     ap.add_argument("--notebook-only", action="store_true", help="zip 은 그대로 두고 노트북만 다시 만든다(bundle.json 사용)")
+    ap.add_argument("--kind", choices=sorted(NOTEBOOKS), default="gpu-test",
+                    help="gpu-test: 합격 시험 노트북, connect: 백엔드 연결 시험 노트북(같은 zip)")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -138,7 +147,7 @@ def main() -> int:
     else:
         bundle = build_zip(out, Path(args.models_dir))
         meta.write_text(json.dumps(bundle, ensure_ascii=False, indent=1), encoding="utf-8")
-    nb = build_notebook(out, bundle)
+    nb = build_notebook(out, bundle, args.kind)
     print(json.dumps({**bundle, "notebook": str(nb), "notebook_bytes": nb.stat().st_size,
                       "notebook_sha256": sha256_of(nb)}, ensure_ascii=False, indent=1))
     return 0

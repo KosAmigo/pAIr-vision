@@ -9,13 +9,17 @@ import asyncio
 import sys
 import urllib.request
 
+# RunPod 프록시(Cloudflare)는 파이썬 기본 User-Agent(Python-urllib 등)를 403 으로 막는다(2026-11-30 확인).
+USER_AGENT = "pair-vision-check/1.0"
+
 
 async def ws_check(base: str, key: str) -> str:
     import websockets
 
     url = base.replace("https://", "wss://").replace("http://", "ws://") + "/v1/stream"
     try:
-        async with websockets.connect(url, additional_headers={"Authorization": f"Bearer {key}"}, open_timeout=10):
+        async with websockets.connect(url, additional_headers={"Authorization": f"Bearer {key}"},
+                                      user_agent_header=USER_AGENT, open_timeout=10):
             return "WebSocket 연결 성공"
     except Exception as exc:  # noqa: BLE001 - 진단 출력용
         return f"WebSocket 연결 실패: {exc!r}"
@@ -24,7 +28,7 @@ async def ws_check(base: str, key: str) -> str:
 def main() -> int:
     base, key = sys.argv[1].rstrip("/"), sys.argv[2]
     try:
-        print("/healthz ->", urllib.request.urlopen(base + "/healthz", timeout=10).read().decode())  # noqa: S310
+        print("/healthz ->", urllib.request.urlopen(urllib.request.Request(base + "/healthz", headers={"User-Agent": USER_AGENT}), timeout=10).read().decode())  # noqa: S310
     except Exception as exc:  # noqa: BLE001
         print("/healthz 실패:", exc, "(8000 포트 공개·서버 실행 여부 확인)")
         return 1

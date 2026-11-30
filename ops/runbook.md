@@ -61,7 +61,7 @@ RunPod PyTorch 템플릿 Pod 의 JupyterLab 에 총괄 노트북을 복사해 �
 | `PAIR_VISION_EVENT_HMAC_SECRET` (`..._NEXT` 는 교체용) | 서버 `VISION_CALLBACK_SECRET` 과 같은 값. 서버 `VISION_CALLBACK_KEY_ID` 는 `k1`(`..._NEXT` 는 `k2`) |
 | `PAIR_SERVER_VISION_ENABLED` | **`false`** 로 두고 시작(테스트 회차에서만 켠다) |
 - 서버 → 백엔드 콜백 주소 `VISION_CALLBACK_URL` 은 백엔드의 `/internal/vision/events` 전체 주소(RunPod 에서 닿는 공개 주소).
-- **현재 백엔드에는 실제 추론 서버 클라이언트(`/v1/stream`·REST 호출)가 없고 가짜 `StubInferenceClient` 만 있다**(`infra/ai/InferenceClient.java` 주석). 그 구현이 들어가기 전에는 백엔드↔서버 종단 연결이 불가능하다. 그 전까지의 확인은 노트북 6번 칸(서버 단독 재생 시험)과 콜백은 `tools/replay/sink.py` 로 한다. RunPod 프록시가 WebSocket 을 통과시키는지는 노트북 7번 칸이 확인한다.
+- 백엔드 `develop` 에 실제 클라이언트 `RunPodInferenceClient`(REST + `/v1/stream` WebSocket)가 있다. `PAIR_VISION_INFERENCE_URL` 이 비어 있으면 가짜 `StubInferenceClient` 를 쓴다. 연결 확인 절차는 §6-6.
 
 ### 6-3. Pod 를 켤 때마다 라이브러리·모델을 다시 받지 않기 (영구 볼륨 + 스크립트)
 - **원인**: Pod 를 다시 켜면 컨테이너 디스크가 초기화되어 apt 로 깐 시스템 라이브러리(libEGL·libxcb 등)와 pip 로 깐 패키지가 사라진다. 영구 볼륨(`/workspace`)만 남는다. **Pod 를 만들 때 Volume(영구 저장소)을 반드시 붙인다.**
@@ -84,4 +84,15 @@ RunPod PyTorch 템플릿 Pod 의 JupyterLab 에 총괄 노트북을 복사해 �
 - 노트북 순서: zip 받기·크기/sha256 → 풀린 파일 sha256 → `bootstrap.sh` → **예비 점검**(`tools/gpu_test/preflight.py`: CUDA·ONNX Runtime GPU, fp16 vs fp32 최종 검출 비교 - 다른 모델은 자동 fp32, 단계별 묶음 속도 곡선) → 서버(`VISION_BATCH=1`, 모델 sha256 대조) + 수신기(`sink.py`, 서명 검증) → 2명 1분 짧은 부하(콜백·지표 정상인지) → **20명 x 2채널 x 초당 1장 x 20분**(`tools/gpu_test/load_test.py`, 앞 1분 제외) → 합격 기준 3개 자동 판정 + 근거 표 → 서버 종료.
 - 실패하면 그 칸이 원인·조치를 빨간 글씨로 내고 멈춘다(GPU 없음, 디스크 부족, 링크·해시 불일치, 설치 실패, CUDA 미인식, gpu:false, 콜백 실패 등). 응시자 0 의 휴대폰은 손 없는 책상 사진(probe)을 보내 손 이탈 → 서명 콜백이 반드시 생긴다(인원·부하는 같음).
 - 합성 사진만 쓴다(실사진·키·비밀 없음). 키·서명 비밀은 실행마다 새로 만들고 출력하지 않는다.
-- **결과(2026-11-27, RTX A4500 20GB): 합격** - 버린 사진 0%, 지연 p95 0.10초, 끊김 초과 0%/0%, 정합성 모두 통과, GPU 사용률 평균 17%. 세부·묶음 속도 곡선은 README "GPU 합격 시험 실측". 운영 전 남은 확인: RunPod 프록시 경유 WebSocket, 실제 백엔드 연결, 실제 사진.
+- **결과(2026-11-27, RTX A4500 20GB): 합격** - 버린 사진 0%, 지연 p95 0.10초, 끊김 초과 0%/0%, 정합성 모두 통과, GPU 사용률 평균 17%. 세부·묶음 속도 곡선은 README "GPU 합격 시험 실측". 프록시 경유 WebSocket·백엔드 콜백·실기기 테스트 회차는 §6-6 에서 확인(2026-11-30). 운영 전 남은 확인: 실사진·실응시로 모델 정확도(오탐·미탐, 규칙 기준값) 측정.
+
+### 6-6. 백엔드 연결 시험 (2026-11-30, 로컬 백엔드 ↔ RunPod)
+- 산출물(저장소 밖): `C:\dev\pAIr\dist\vision-gpu-test\pair_vision_connect.ipynb`(GPU 합격 시험과 **같은 zip**) + `연결시험_안내.txt`(팀원용 순서). 다시 만들기: `python tools/gpu_test/make_bundle.py --out C:/dev/pAIr/dist/vision-gpu-test --notebook-only --kind connect`.
+- 노트북은 API 키·콜백 비밀·콜백 주소를 실행할 때 입력받아(화면·파일에 남기지 않음) 서버를 `0.0.0.0:8000` 으로 띄우고 `https://<pod id>-8000.proxy.runpod.net` 을 출력한다.
+- **RunPod HTTP 포트 화면은 한 줄에 '이름 | 포트 번호' 두 칸이다.** `jupyter | 8888`, `vision | 8000` 두 줄을 둔다(이름 칸에 8888 을 넣고 번호 칸에 8000 을 넣으면 Jupyter 가 막히고 8000 은 404). 실행 중인 Pod 를 고치면 초기화된다.
+- 로컬 백엔드: `pAIr-back/application-secret.yml` 에 `PAIR_SERVER_VISION_ENABLED`·`PAIR_VISION_INFERENCE_URL`·`PAIR_VISION_INFERENCE_KEY`·`PAIR_VISION_EVENT_HMAC_SECRET`. 콜백은 `cloudflared tunnel --url http://localhost:8180` 의 임시 주소 + `/internal/vision/events`(쓰지 않을 때는 끈다. 다시 켜면 주소가 바뀐다).
+- RunPod 프록시(Cloudflare)는 **파이썬 기본 User-Agent(`Python-urllib`)를 403** 으로 막는다(`check_proxy.py` 는 별도 UA 를 쓴다). Java `HttpClient`(백엔드)는 통과.
+- **결과(2026-11-30, 팀원 계정 Pod): 통과** - 프록시 경유 `/healthz`·`/readyz`(gpu:true)·WebSocket 연결 성공. 이 PC 에서 손 없는 책상 사진 25장 재생 → `HANDS_OUT` 시작·끝 이벤트 → 서명 콜백이 터널로 백엔드에 도착해 `404 UNKNOWN_SESSION_KEY`(재생기의 임의 세션이라 정상). 같은 주소로 틀린 서명을 보내면 `403 BAD_SIGNATURE` 라서, 서버 콜백은 서명 검증을 통과한 것이다.
+- **테스트 회차 실기기 통과(2026-11-30)**: 사용자가 PC 웹캠 + 휴대폰으로 입장·QR·서버 연결 점검(업로드 지연 약 5ms)·사진 처리(휴대폰 사진 처리 지연 평균 약 0.06초)까지 모든 테스트를 직접 확인했다.
+- **확정하지 않은 것: 모델 정확도(오탐·미탐)와 규칙 기준값.** 오늘 이후 실사진·실응시로 계속 시험한다.
+- 남은 일: Pod 를 새로 만들면 프록시 주소(`<pod id>-8000.proxy.runpod.net`)가 바뀌므로 백엔드 `PAIR_VISION_INFERENCE_URL` 을 다시 넣어야 한다(고정 방법 미정). 백엔드 `/readyz` 주기 감시 로그 확인.
