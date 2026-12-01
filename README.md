@@ -48,9 +48,9 @@ docker build --build-arg UV_EXTRAS="--extra real" --build-arg BASE_IMAGE=<CUDA �
 
 > 실제 모델 이미지(`UV_EXTRAS="--extra real"`, 약 19.6GB)는 이 PC(Docker Desktop, CPU)에서 빌드해 `/readyz` `modelsLoaded:true` 와 사진 재생(`TABLET`·`SMARTWATCH` 이벤트, 분석 실패 0)까지 확인했다. 빌드로 찾아 고친 것: 시스템 라이브러리(`libegl1` `libgles2` `libxcb1` 등)와 `scipy`(OWLv2 전처리). **GPU(CUDA 베이스 이미지)로는 아직 빌드·실행하지 못했다** - RunPod 에서 `gpu:true` 를 확인해야 한다. Git Bash 에서 `docker run -e VISION_MODELS_DIR=/models` 를 쓸 때는 `MSYS_NO_PATHCONV=1` 이 필요하다(경로가 `C:/Program Files/Git/models` 로 바뀐다).
 
-### 배포 운영: 사이트 콘솔에서 켜기·끄기 (2026-11-30 결정, 구현·실검증 전)
+### 배포 운영: 사이트 콘솔에서 켜기·끄기 (2026-11-30 결정, 2026-12-01 실검증: 켜기→준비됨 약 3분→끄기)
 
-배포 서비스에서는 관리자(ADMIN)가 사이트 콘솔 버튼으로 추론 서버를 켜고 끈다. 백엔드가 RunPod API 로 **기본 PyTorch 이미지 + Global 볼륨** Pod 를 만들고(시작 명령이 이 저장소를 GitHub 에서 받아 `tools/runpod/pod_entry.sh` 실행, 가상환경·모델은 볼륨 `VISION_VOLUME` 에 첫 켜기 때 한 번만 설치), 끄면 Pod 를 Terminate 한다. 응시자 0명이 1시간 이어지면 자동으로 꺼진다. 처음 한 번 준비(RunPod Secrets·Global 볼륨·백엔드 시크릿)와 시험 날 순서는 `ops/runbook.md` §7. 노트북·RunPod 템플릿 방식(런북 §6-4~6-7)은 로컬 시험·직접 기동용으로 남는다. `Dockerfile.gpu` 와 GHCR 빌드 워크플로는 남겨 두었지만 **콘솔 켜기 경로에서는 쓰지 않는다**. **미검증**: RunPod 에서 실제로 켜 본 적이 없다(첫 켜기 설치 시간·Global 볼륨 읽기 속도).
+배포 서비스에서는 관리자(ADMIN)가 사이트 콘솔 버튼으로 추론 서버를 켜고 끈다. 백엔드가 RunPod API 로 **설치를 끝낸 GHCR 공개 이미지** `ghcr.io/kosamigo/pair-vision:gpu`(`Dockerfile.gpu`, 코드·패키지·모델 포함, 약 4.6GB) Pod 를 만들고(이미지 기본 시작이 `tools/runpod/pod_entry.sh` 를 실행, 설치·볼륨 없음), 끄면 Pod 를 Terminate 한다. 이 저장소 main 에 push 하면 GitHub Actions(`build-gpu-image`)가 이미지를 다시 빌드하고, 빌드가 끝나야 켜기에 반영된다. 절차·문제 해결은 `ops/runbook.md` §7. 노트북·RunPod 템플릿 방식(런북 §6-4~6-7)은 로컬 시험·직접 기동용으로 남는다.
 
 콜백 수신기와 부하 재생기까지 보려면:
 
