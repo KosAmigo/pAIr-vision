@@ -28,8 +28,18 @@ RUN pip freeze | grep -iE '^(torch|torchvision|torchaudio)==' > /tmp/constraints
  && cat /tmp/constraints.txt \
  && pip install -r /tmp/requirements.txt -c /tmp/constraints.txt \
  && pip uninstall -y onnxruntime onnxruntime-gpu \
- && pip install -c /tmp/constraints.txt onnxruntime-gpu \
+ && pip install -c /tmp/constraints.txt "onnxruntime-gpu==1.22.0" \
  && python -c "import torch, transformers, fastapi, onnxruntime, rtmlib; print('torch', torch.__version__, '| ort', onnxruntime.__version__)"
+
+# onnxruntime-gpu 는 CUDA 12 판(1.22.0)으로 고정한다: 버전을 안 고정하면 CUDA 13 판이 깔려 베이스(CUDA 12.4)에서 libcublasLt.so.13 을 못 찾고
+# RTMW 가 CPU 로 돈다(2026-12-01 RunPod 에서 확인, /readyz gpu=false 라 앱이 준비됨으로 보지 않는다).
+# CUDA·cuDNN 라이브러리는 베이스에 pip 패키지(site-packages/nvidia/*/lib)로 들어 있는데 로더 경로에 없어서 ldconfig 에 등록한다.
+# 마지막 줄은 빌드 때 provider 라이브러리가 필요로 하는 파일을 모두 찾는지 확인한다(드라이버 libcuda.so.1 은 GPU 가 있는 Pod 에서만 보이므로 제외).
+RUN ls -d /opt/conda/lib/python3*/site-packages/nvidia/*/lib > /etc/ld.so.conf.d/nvidia-pip.conf \
+ && ldconfig \
+ && P="$(python -c "import os, onnxruntime; print(os.path.join(os.path.dirname(onnxruntime.__file__), 'capi', 'libonnxruntime_providers_cuda.so'))")" \
+ && test -f "$P" \
+ && ! ldd "$P" | grep "not found" | grep -v "libcuda.so.1"
 
 # 2) 모델 가중치: lock 의 파일을 받아 sha256 을 검증한다(맞지 않으면 빌드 실패). 서버 코드보다 먼저 -> 코드만 바뀌면 이 층은 재사용된다.
 COPY configs/models.lock ./configs/models.lock
