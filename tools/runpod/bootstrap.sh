@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # RunPod(또는 리눅스 GPU 머신)에서 서버를 돌리는 데 필요한 것을 준비한다. 몇 번을 실행해도 안전하고, 이미 되어 있으면 건너뛴다.
 #   1) 시스템 라이브러리(apt): Pod 를 다시 켤 때마다 사라지므로 매번 확인해 빠진 것만 설치
-#   2) 파이썬 가상환경 $WORK/venv-vision (영구 볼륨 /workspace 에 둔다 -> 다음 기동 때 재설치 없음). Pod 에 깔린 torch 는 그대로 쓴다
-#   3) 모델 5개 내려받기·sha256 검증 ($VISION_MODELS_DIR, 기본 <저장소>/models; 영구 볼륨에 둔다)
+#   2) 파이썬 가상환경 $WORK/venv-vision (pyproject.toml·uv.lock·파이썬 판이 같으면 다음 기동 때 재설치 없음). Pod 에 깔린 torch 는 그대로 쓴다
+#   3) 모델 5개 내려받기·sha256 검증 ($VISION_MODELS_DIR, 기본 <저장소>/models. 있으면 건너뜀)
+# Global 볼륨: VISION_VOLUME=<볼륨 경로> 이면 WORK·모델·캐시가 모두 볼륨 아래로 간다(volume_env.sh)
 # 사용: bash tools/runpod/bootstrap.sh        환경 변수: WORK(기본 /workspace) VISION_VENV VISION_MODELS_DIR PYTHON
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/volume_env.sh"
 pick_work() {  # 코드·가상환경·모델을 둘 폴더. /workspace 는 쓰지 않는다(권한 문제): 지정값 > 홈 > /tmp > 현재 폴더
   local c
   for c in "${WORK:-}" "${HOME:-/tmp}/pair-vision-work" /tmp/pair-vision-work "$PWD/pair-vision-work"; do
@@ -41,7 +43,7 @@ else
 fi
 
 echo "[2/3] 파이썬 환경"
-WANT="$({ cat "$ROOT/pyproject.toml"; cat "$ROOT/uv.lock" 2>/dev/null || true; } | sha256sum | cut -d' ' -f1)"
+WANT="$({ cat "$ROOT/pyproject.toml"; cat "$ROOT/uv.lock" 2>/dev/null || true; "$PY" -V 2>&1; } | sha256sum | cut -d' ' -f1)"  # 파이썬 판이 바뀌면(다른 이미지) 가상환경도 새로
 if [ -x "$VENV/bin/python" ] && [ "$(cat "$VENV/.stamp" 2>/dev/null || true)" = "$WANT" ]; then
   echo "  이미 준비됨 (재설치 없음)"
 else

@@ -5,6 +5,7 @@
 # 필요한 환경 변수: VISION_API_KEY (필수), VISION_CALLBACK_URL·VISION_CALLBACK_SECRET (백엔드로 이벤트를 보낼 때)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/volume_env.sh"
 pick_work() {  # 코드·가상환경·모델을 둘 폴더. /workspace 는 쓰지 않는다(권한 문제): 지정값 > 홈 > /tmp > 현재 폴더
   local c
   for c in "${WORK:-}" "${HOME:-/tmp}/pair-vision-work" /tmp/pair-vision-work "$PWD/pair-vision-work"; do

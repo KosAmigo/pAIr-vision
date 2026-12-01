@@ -7,10 +7,12 @@
 #   VISION_API_KEY          (필수) 백엔드 PAIR_VISION_INFERENCE_KEY 와 같은 값
 #   VISION_CALLBACK_URL     (필수) 백엔드 /internal/vision/events 전체 주소
 #   VISION_CALLBACK_SECRET  (필수) 백엔드 PAIR_VISION_EVENT_HMAC_SECRET 과 같은 값
+#   VISION_VOLUME           (선택) Global 볼륨 경로. 있으면 가상환경·모델·캐시를 거기에 둔다(volume_env.sh). 콘솔 켜기가 넣는다
 #   VISION_ALLOW_NO_CALLBACK=1  콜백 없이 띄울 때만(연결 시험용). 운영에서는 쓰지 않는다
 # 서버 로그: $HOME/pair-vision-work/vision.log (Jupyter 터미널에서 tail -f 로 본다)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/volume_env.sh"
 MIN_SECRET_LEN=16
 
 fail() { echo "[pod_entry] 오류: $*" >&2; exit 1; }

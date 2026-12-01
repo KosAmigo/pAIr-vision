@@ -50,7 +50,7 @@ docker build --build-arg UV_EXTRAS="--extra real" --build-arg BASE_IMAGE=<CUDA �
 
 ### 배포 운영: 사이트 콘솔에서 켜기·끄기 (2026-11-30 결정, 구현·실검증 전)
 
-배포 서비스에서는 관리자(ADMIN)가 사이트 콘솔 버튼으로 추론 서버를 켜고 끈다. 백엔드가 RunPod API 로 `ghcr.io/kosamigo/pair-vision:gpu`(GHCR 비공개, GitHub Actions 빌드, 포트 8000, 컨테이너 시작 시 서버 자동 기동) Pod 를 만들고, 끄면 Pod 를 Terminate 한다. 응시자 0명이 1시간 이어지면 자동으로 꺼진다. 처음 한 번 준비(RunPod Secrets·레지스트리 인증·백엔드 시크릿)와 시험 날 순서는 `ops/runbook.md` §7. 노트북·RunPod 템플릿 방식(런북 §6-4~6-7)은 로컬 시험·직접 기동용으로 남는다. **미검증**: 이 이미지로 RunPod 에서 실제로 켜 본 적이 없다. 이미지 빌드 방법의 최종 형태는 구현 세션 결과로 확인 필요.
+배포 서비스에서는 관리자(ADMIN)가 사이트 콘솔 버튼으로 추론 서버를 켜고 끈다. 백엔드가 RunPod API 로 **기본 PyTorch 이미지 + Global 볼륨** Pod 를 만들고(시작 명령이 이 저장소를 GitHub 에서 받아 `tools/runpod/pod_entry.sh` 실행, 가상환경·모델은 볼륨 `VISION_VOLUME` 에 첫 켜기 때 한 번만 설치), 끄면 Pod 를 Terminate 한다. 응시자 0명이 1시간 이어지면 자동으로 꺼진다. 처음 한 번 준비(RunPod Secrets·Global 볼륨·백엔드 시크릿)와 시험 날 순서는 `ops/runbook.md` §7. 노트북·RunPod 템플릿 방식(런북 §6-4~6-7)은 로컬 시험·직접 기동용으로 남는다. `Dockerfile.gpu` 와 GHCR 빌드 워크플로는 남겨 두었지만 **콘솔 켜기 경로에서는 쓰지 않는다**. **미검증**: RunPod 에서 실제로 켜 본 적이 없다(첫 켜기 설치 시간·Global 볼륨 읽기 속도).
 
 콜백 수신기와 부하 재생기까지 보려면:
 

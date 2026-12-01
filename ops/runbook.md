@@ -9,7 +9,7 @@
 - [ ] 규칙 값(`configs/rules.default.yaml`)과 `version` 확인
 
 ## 1. 시험 시작 전 (RunPod 기동)
-> **운영(배포 백엔드)은 §7 의 콘솔 버튼 방식이 기본이다**(2026-11-30 결정, 구현·실검증 전). 관리자가 사이트 콘솔에서 "켜기"를 누르고 "준비됨"이 뜨면 아래 2~4번 확인만 한다(콘솔 상태가 `/readyz`·주소 등록을 이미 확인한다). 0~1번(이미지·Pod 직접 만들기)은 **로컬 시험·직접 기동용**으로 남는다(§6).
+> **운영(배포 백엔드)은 §7 의 콘솔 버튼 방식이 기본이다**(기본 PyTorch 이미지 + Global 볼륨, 실검증 전). 관리자가 사이트 콘솔에서 "켜기"를 누르고 "준비됨"이 뜨면 아래 2~4번 확인만 한다(콘솔 상태가 `/readyz`·주소 등록을 이미 확인한다). 0~1번(이미지·Pod 직접 만들기)은 **로컬 시험·직접 기동용**으로 남는다(§6).
 
 0. 이미지: `docker build --build-arg UV_EXTRAS="--extra real" --build-arg BASE_IMAGE=<CUDA 런타임+Python 3.12> -t pair-vision:gpu .` (**아직 빌드해 보지 못함**). 가중치 5개(`dfine-small-coco/` `owlv2-base-patch16-ensemble/` `hand_landmarker.task` `face_landmarker.task` `pose_landmarker_lite.task`)는 RunPod 네트워크 볼륨에 두고 `VISION_MODELS_DIR` 로 가리킨다. sha256 은 `configs/models.lock` 과 시작할 때 대조된다.
 0-1. 환경 변수: `VISION_DETECTOR=real`, `VISION_MODELS_DIR`, `VISION_API_KEY`, `VISION_CALLBACK_URL`, `VISION_CALLBACK_SECRET`(RunPod 시크릿). 모델 적재에 수십 초 걸리므로 시험 30분 전에 올린다.
@@ -73,7 +73,7 @@ RunPod PyTorch 템플릿 Pod 의 JupyterLab 에 총괄 노트북을 복사해 �
   1. **총괄 노트북**(저장소에 넣지 않고 별도 파일로 전달해 RunPod 의 Jupyter 에 복사해 쓴다. 노트북이 저장소를 스스로 `git clone`/`git pull` 한다): Pod 를 켤 때마다 `Run All` 한 번이면 코드 받기/갱신 → 환경 준비(bootstrap.sh) → 서버 실행 → 외부 접속 확인 → 백엔드 값 출력까지 한다. 키·콜백 정보는 처음 한 번만 묻고 `/workspace/.pair-vision.env`(본인만 읽기)에 저장해 다음부터 같은 값을 쓴다. 사진 재생 시험(`RUN_TEST`)과 서버 끄기(`STOP`)는 스위치를 바꿔야 실행된다.
   2. 노트북 없이: Pod 터미널에서 `git clone` 후 `VISION_API_KEY=<키> bash tools/runpod/start.sh` (RunPod 템플릿의 Container Start Command 로 `bash /workspace/pAIr-vision/tools/runpod/start.sh` 를 줘도 된다. 콜백을 쓰면 `VISION_CALLBACK_URL`·`VISION_CALLBACK_SECRET` 도 환경 변수로).
 - 코드를 갱신하려면 `git -C /workspace/pAIr-vision pull` 후 다시 실행. 새 모델이나 패키지 변경은 위 스크립트가 알아서 반영한다.
-- 이 방식도 첫 기동은 느리다(패키지 수 GB + 모델 약 700MB). 첫 기동을 없애려면 도커 이미지에 다 넣어 레지스트리에 올리는 방식(§1·§6)이 더 낫다.
+- 이 방식도 첫 기동은 느리다(패키지 수 GB + 모델 약 700MB). 첫 기동을 없애려면 도커 이미지에 다 넣어 레지스트리에 올리는 방식(§1·§6)이 첫 기동은 빠르지만, 콘솔 켜기는 이 이미지를 쓰지 않고 Global 볼륨(§7)을 쓴다.
 
 ### 6-4. 압축 파일(구글 드라이브) 방식 - 권장 (저장소·토큰 불필요)
 - 서버 코드 + 모델 5개를 `pair-vision-bundle.zip`(약 716MB)으로 묶어 구글 드라이브('링크가 있는 모든 사용자')에 올리고, 총괄 노트북(저장소 밖 파일)과 함께 전달한다. 노트북이 링크로 받아 **크기·sha256 을 검증**하고 풀어서 쓴다(모델은 zip 안에 있어 따로 내려받지 않는다). zip 을 JupyterLab 에 직접 올려도 된다(파일 이름 `pair-vision-bundle.zip`).
@@ -125,25 +125,27 @@ RunPod PyTorch 템플릿 Pod 의 JupyterLab 에 총괄 노트북을 복사해 �
 - 백엔드는 RunPod 프록시 주소 형태(`https://<pod id>-<port>.proxy.runpod.net`)만 받고, 180초 동안 다시 알리지 않으면 등록을 버린다. 그래도 같은 콜백 비밀을 아는 사람은 다른 RunPod Pod 주소를 등록할 수 있으므로 비밀은 RunPod Secrets·GitHub 시크릿에만 둔다. 같은 Pod 를 Stop/Start 하면 주소는 그대로다.
 - 미검증: 실제 RunPod Pod 에서 이 템플릿으로 띄운 적은 없다. 특히 시작 명령을 바꿨을 때 이미지의 `/start.sh` 로 Jupyter·SSH 가 살아나는지 처음 띄울 때 확인한다.
 
-## 7. 콘솔에서 추론 서버 켜기·끄기 (배포 백엔드, 2026-11-30 결정)
-> 의도: `docs/intent/vision-server-console-toggle.md`. **상태: 설계·문서만 있고 구현·실검증 전이다.** 실제 RunPod 에서 도커 이미지로 Pod 를 켠 적이 없고, 콘솔 버튼·백엔드 API 도 구현 중이다. 아래에서 **[구현 세션 결과로 확인 필요]** 는 다른 세션(추론 서버·백엔드·프론트)의 결과로 이름·위치를 맞춰야 하는 곳이다.
+## 7. 콘솔에서 추론 서버 켜기·끄기 (배포 백엔드, 2026-11-30 결정, 2026-12-01 Global 볼륨 방식으로 변경)
+> 의도: `docs/intent/vision-server-console-toggle.md`(콘솔 버튼·ADMIN·Terminate·1시간 자동 끄기)와 `docs/intent/vision-server-global-volume.md`(켜는 방식). **상태: 구현됨, RunPod 에서 실제 Pod 를 켜 본 적은 없다(미검증).**
 > 목적: 관리자만 사이트 콘솔 버튼으로 추론 서버(RunPod GPU)를 켜고 끈다. 노트북·키·주소 입력이 없다. 백엔드가 RunPod API 로 Pod 를 만들고(Terminate 로 지움) 켜진 시간만 과금된다.
+> **켜는 방식**: RunPod **기본 PyTorch 이미지**(공개, 약 9GB, RunPod 서버에 이미 캐시돼 있는 경우가 많다) + **Global 볼륨**. 가상환경·모델·캐시는 볼륨에, 서버 코드는 켤 때마다 GitHub(`pAIr-vision`, 공개)에서 받는다. **첫 켜기**는 볼륨이 비어 있어 패키지·모델(약 수 GB)을 설치하고 sha256 을 검증하므로 오래 걸린다(수 분~수십 분). **두 번째부터**는 건너뛰어 바로 뜬다. `pyproject.toml`·`uv.lock`·파이썬 판이 바뀌면 그때만 재설치한다.
+> **GHCR 이미지(`Dockerfile.gpu`, `.github/workflows` 의 빌드)는 켜기 경로에서 쓰지 않는다.** 워크플로는 남겨 두었지만 콘솔 켜기에 필요 없다(GHCR 토큰·레지스트리 인증 불필요).
 
 ### 7-1. 처음 한 번 준비 (사람이 한다, 비밀은 RunPod Secrets·백엔드 시크릿에만)
 1. **RunPod Secrets**(왼쪽 메뉴 Secrets → Create Secret): `vision_api_key`(백엔드 `PAIR_VISION_INFERENCE_KEY` 와 같은 값), `vision_callback_secret`(백엔드 `PAIR_VISION_EVENT_HMAC_SECRET` 과 같은 값). §6-7 에서 이미 만들었으면 그대로 쓴다. Pod 의 환경 변수가 `{{ RUNPOD_SECRET_vision_api_key }}`·`{{ RUNPOD_SECRET_vision_callback_secret }}` 로 이 이름을 참조하므로 **이름을 바꾸지 않는다**.
-2. **도커 이미지**: `ghcr.io/kosamigo/pair-vision:gpu` 를 GitHub Actions 가 빌드해 GHCR 에 올린다(**비공개** — 서버 코드와 모델 가중치가 들어 있다. 학습 데이터 이용 조건은 확인 전). 첫 빌드가 성공했는지 Actions 에서 확인한다. [구현 세션 결과로 확인 필요: 워크플로 이름·트리거(main 푸시/수동), 이미지 크기]
-3. **RunPod 레지스트리 인증**: 비공개 이미지를 RunPod 가 받으려면 GHCR 인증이 필요하다. GitHub 에서 `read:packages` 권한만 준 토큰(PAT)을 만들고, RunPod Settings 의 Container Registry Auth 에 사용자 이름·토큰으로 등록한다. 등록 뒤 나오는 **인증 ID** 를 백엔드 `PAIR_VISION_RUNPOD_REGISTRY_AUTH_ID` 로 쓴다. (RunPod 화면 항목 이름은 확인 필요.)
-4. **배포 백엔드 시크릿**(`APP_SECRET_YML`): 아래를 넣고 재배포한다. 값은 git·로그·브라우저에 남기지 않는다.
-   - `PAIR_VISION_RUNPOD_API_KEY`: RunPod API 키(RunPod Settings → API Keys. Pod 생성·삭제 권한만 필요한 범위로). 
-   - `PAIR_VISION_RUNPOD_REGISTRY_AUTH_ID`: 위 3번의 인증 ID.
+2. **RunPod Global 볼륨**: 데이터센터에 묶이지 않는 Global 볼륨을 하나 만든다(크기 없음, 쓴 만큼 과금). 만든 뒤 **볼륨 ID** 를 적어 둔다(현재: `technical_cyan_antlion`, ID `cmx44icod000007jjfwy71p5v`, 2026-12-01 생성). 비어 있어도 된다 — 첫 켜기가 채운다. 이 볼륨은 Terminate 해도 남는다.
+3. **배포 백엔드 시크릿**(`APP_SECRET_YML`): 아래를 넣고 재배포한다. 값은 git·로그·브라우저에 남기지 않는다.
+   - `PAIR_VISION_RUNPOD_API_KEY`: RunPod API 키(RunPod Settings → API Keys).
+   - `PAIR_VISION_RUNPOD_GLOBAL_VOLUME_ID`: 위 2번의 볼륨 ID. **비어 있으면 켜기가 설정 오류(503)** 다.
+   - (선택) `PAIR_VISION_RUNPOD_VOLUME_MOUNT_PATH`(기본 `/pair-vision-vol`), `PAIR_VISION_RUNPOD_IMAGE`(기본 `runpod/pytorch:2.1.0-cu1281-torch260-ubuntu2404`: torch 2.6, CUDA 12.8). 이미지를 바꿀 땐 torch 2.6 이상·CUDA 12 계열을 쓴다(2.6 미만이면 `bootstrap.sh` 가 가상환경에 2.6 을 따로 깐다). 파이썬 판이 바뀌면 가상환경이 새로 만들어진다.
+   - ~~`PAIR_VISION_RUNPOD_REGISTRY_AUTH_ID`~~: 더 이상 필요 없다(기본 이미지는 공개). 이미 넣어 두었어도 비공개 이미지를 쓸 때가 아니면 빼도 된다.
    - `PAIR_VISION_INFERENCE_REGISTRATION: true`: Pod 가 켜지면 자기 주소를 백엔드에 자동 등록(§6-7 "주소 자동 등록"). `PAIR_VISION_INFERENCE_URL` 은 비워 둔다.
    - `PAIR_VISION_INFERENCE_KEY`, `PAIR_VISION_EVENT_HMAC_SECRET`: 위 1번 Secrets 와 같은 값. `PAIR_SERVER_VISION_ENABLED` 와 대상 회차 `server_vision` 은 기존대로(§0).
-   - [구현 세션 결과로 확인 필요: 위 설정 이름의 최종 목록(GPU 종류·클라우드 종류·자동 끄기 시간을 설정으로 빼는지), 시크릿 파일 위치]
-5. **Pod 에 들어가는 값**(백엔드가 자동으로 넣는다. 사람이 입력하지 않는다): 이미지 `ghcr.io/kosamigo/pair-vision:gpu`, 포트 8000, 환경 변수 `VISION_API_KEY`=`{{ RUNPOD_SECRET_vision_api_key }}`, `VISION_CALLBACK_SECRET`=`{{ RUNPOD_SECRET_vision_callback_secret }}`, `VISION_CALLBACK_URL`=`https://kosamigo.duckdns.org/internal/vision/events`. 컨테이너가 시작하면 서버가 저절로 뜬다(시작 명령을 따로 주지 않는다). [구현 세션 결과로 확인 필요: 이미지가 실제 환경 변수 기본값(`VISION_DETECTOR=real` 등)을 갖는지]
+4. **Pod 에 들어가는 값**(백엔드가 자동으로 넣는다. 사람이 입력하지 않는다): 위 기본 이미지, 포트 8000, Global 볼륨(`mounts.global`)을 `/pair-vision-vol` 에 마운트, 환경 변수 `VISION_API_KEY`=`{{ RUNPOD_SECRET_vision_api_key }}`, `VISION_CALLBACK_SECRET`=`{{ RUNPOD_SECRET_vision_callback_secret }}`, `VISION_CALLBACK_URL`=`https://kosamigo.duckdns.org/internal/vision/events`, `VISION_VOLUME`=볼륨 경로. 시작 명령은 `pAIr-vision` 을 `git clone`(있으면 `pull`)한 뒤 `tools/runpod/pod_entry.sh` 를 실행한다(§6-7 의 템플릿 시작 명령과 같다). `VISION_VOLUME` 이 있으면 `tools/runpod/volume_env.sh` 가 가상환경(`$VISION_VOLUME/work/venv-vision`)·모델(`.../models`)·캐시(`.../cache`)를 볼륨 아래로 정한다.
 
 ### 7-2. 시험 날 순서
 1. 시험 **약 15분 전**까지(처음 쓰는 날은 30분 전) 관리자(ADMIN) 계정으로 사이트 콘솔에 로그인해 추론 서버 화면으로 간다. [구현 세션 결과로 확인 필요: 화면 위치·메뉴 이름] (매니저는 볼 수 없다.)
-2. 상태가 **꺼짐**인지 보고 **켜기**를 누른다. 상태가 **켜는 중**으로 바뀐다. 목표는 1~3분 안에 **준비됨**(이미지가 미리 만들어져 있어 설치가 없다. **실측 전이라 실제 시간은 미검증** — 첫 기동은 이미지 내려받기 때문에 더 걸릴 수 있다).
+2. 상태가 **꺼짐**인지 보고 **켜기**를 누른다. 상태가 **켜는 중**으로 바뀐다. **두 번째 켜기부터** 설치 없이 뜬다(실측 전이라 걸리는 시간은 미검증: 기본 이미지 받기 + 볼륨의 작은 파일 읽기 속도에 달렸다). **첫 켜기는 설치 때문에 오래 걸리므로 시험 전날 한 번 켜서 볼륨을 채워 두고 끈다.**
 3. **준비됨 확인**: 상태가 준비됨이고 GPU 이름이 보인다. 준비됨 = `/readyz` 의 `modelsLoaded`·`gpu` 가 true 이고 Pod 가 백엔드에 주소 등록까지 끝낸 상태다. 안 되면 §7-3.
 4. 시험을 진행한다. 화면에서 켜진 시간·지금까지 요금·시험 중 응시자 수를 볼 수 있다(§2 감시는 그대로).
 5. 시험이 끝나면(응시자 0명 확인, §3 의 콜백 큐 확인) **끄기**를 누른다. **응시자가 있으면 경고**가 뜨고 서버는 409 `ACTIVE_PARTICIPANTS` 로 거절한다. 그래도 꼭 꺼야 하면 강제로 끈다(`force`) — 진행 중인 응시자의 AI 감독이 중단되고 감독 중단으로 기록되므로 시험이 끝났을 때만 쓴다. 끄기는 Pod 를 **Terminate**(완전히 삭제, 끈 동안 비용 0)한다. 상태가 꺼짐이 될 때까지 본다.
@@ -154,10 +156,10 @@ RunPod PyTorch 템플릿 Pod 의 JupyterLab 에 총괄 노트북을 복사해 �
 ### 7-3. 문제가 생겼을 때 확인할 것
 | 증상 | 확인 |
 |---|---|
-| 켜기 눌렀는데 오류 | 콘솔의 오류 이유. 백엔드 로그에서 RunPod API 응답(키·인증 ID 가 틀리면 401/403). `PAIR_VISION_RUNPOD_API_KEY`·`..._REGISTRY_AUTH_ID` 가 시크릿에 있는지 |
-| 계속 켜는 중 | RunPod 콘솔의 Pods 에서 Pod 상태. 이미지 받기 실패(GHCR 인증·토큰 만료·이미지 없음), GPU 확보 실패(재고 없음) 가 흔하다. 3분을 넘기면 끄고(Terminate) 다시 켠다 |
+| 켜기 눌렀는데 오류 | 콘솔의 오류 이유. 백엔드 로그에서 RunPod API 응답(키가 틀리면 401/403). `PAIR_VISION_RUNPOD_API_KEY`·`PAIR_VISION_RUNPOD_GLOBAL_VOLUME_ID` 가 시크릿에 있는지(볼륨 ID 가 비면 503 설정 오류) |
+| 계속 켜는 중 | RunPod 콘솔의 Pods 에서 Pod 상태. GPU 확보 실패(재고 없음), 이미지 받기 지연이 흔하다. **첫 켜기(볼륨이 빈 상태)는 설치 때문에 정상적으로 오래 걸린다** — Pod 로그(`$VISION_VOLUME/work/vision.log`)에서 설치 진행을 본다. 두 번째 이후에 3분을 넘기면 끄고(Terminate) 다시 켠다 |
 | GPU 가 없다는 오류 | RunPod 의 해당 GPU 재고 부족. 시간을 두고 다시 누르거나 GPU 종류를 바꾼다(설정 가능 여부는 [구현 세션 결과로 확인 필요]). 안 되면 감독 없이 진행하고 감독 중단으로 기록(설계 §11-3) |
-| 준비됨이 안 됨(켜졌는데) | Pod 로그에서 `/readyz`: `modelsLoaded`·`gpu`. `gpu:false` 면 이미지·드라이버 문제. 로그의 `백엔드에 주소 등록 완료` 가 없고 `주소 등록 거절 status=404` 면 `PAIR_VISION_INFERENCE_REGISTRATION` 이 꺼진 것(§6-7), 서명 오류(403)면 `vision_callback_secret` 과 백엔드 `PAIR_VISION_EVENT_HMAC_SECRET` 이 다른 것 |
+| 준비됨이 안 됨(켜졌는데) | Pod 로그에서 `/readyz`: `modelsLoaded`·`gpu`. `gpu:false` 면 이미지·드라이버 문제(CUDA 12.8 이미지는 호스트 드라이버가 낮으면 GPU 를 못 잡는다 → 이미지를 cu124 계열로 바꿔 본다). 로그의 `백엔드에 주소 등록 완료` 가 없고 `주소 등록 거절 status=404` 면 `PAIR_VISION_INFERENCE_REGISTRATION` 이 꺼진 것(§6-7), 서명 오류(403)면 `vision_callback_secret` 과 백엔드 `PAIR_VISION_EVENT_HMAC_SECRET` 이 다른 것 |
 | 끄기가 409 | 시험 중 응시자가 있다. 0명이 되길 기다리거나, 시험이 끝났으면 강제 끄기 |
 | 끄기 눌렀는데 Pod 가 남음 | RunPod 콘솔 Pods 에서 직접 Terminate(비용 방지). 백엔드가 못 지운 경우 상태가 오류로 남을 수 있다 |
 | 콘솔 상태와 RunPod 가 다름 | 백엔드 재시작 직후 등. RunPod 콘솔이 진실이다. 남은 Pod 가 있으면 지운다 [구현 세션 결과로 확인 필요: 재시작 뒤 Pod 를 다시 찾는지] |
@@ -166,5 +168,5 @@ RunPod PyTorch 템플릿 Pod 의 JupyterLab 에 총괄 노트북을 복사해 �
 ### 7-4. 기존 방식(§6-4~6-7)과의 관계
 - 노트북(§6-4~6-6)과 RunPod 템플릿 방식(§6-7)은 **로컬 백엔드·터널로 시험할 때와 직접 기동할 때**를 위해 그대로 남긴다. 콘솔 버튼은 **배포 백엔드(`kosamigo.duckdns.org`)용**이다.
 - 두 방식을 같은 시간에 쓰지 않는다(Pod 를 직접 만든 채 콘솔로 또 켜면 GPU 두 대가 과금되고 주소 등록이 서로 덮는다). 직접 만든 Pod 는 쓰고 나서 지운다.
-- 달라지는 점: 노트북·템플릿은 코드·가중치를 매번 받아 설치(수 분~수십 분)했고 사람이 값을 입력했다. 콘솔 방식은 미리 만든 이미지로 값 입력 없이 켠다.
-- 미검증 요약: (1) 이 이미지로 RunPod 에서 실제 Pod 를 켜 본 적 없음(GPU `gpu:true`·1~3분 목표 모두 미확인), (2) GHCR 비공개 이미지 + RunPod 레지스트리 인증, (3) 백엔드의 Pod 생성·Terminate·자동 끄기, (4) 콘솔 화면.
+- 달라지는 점: 노트북·템플릿은 코드·가중치를 매번 받아 설치(수 분~수십 분)했고 사람이 값을 입력했다. 콘솔 방식은 값 입력 없이 켜고, 설치는 Global 볼륨에 한 번만 한다.
+- 미검증 요약: (1) 기본 PyTorch 이미지 + Global 볼륨으로 RunPod 에서 실제 Pod 를 켜 본 적 없음(첫 켜기 설치 시간, 두 번째 켜기 시간, `gpu:true`), (2) Global 볼륨에서 작은 파일이 많은 패키지를 읽는 속도, (3) 백엔드의 Pod 생성(`mounts.global`·시작 명령)·Terminate·자동 끄기, (4) 콘솔 화면.
