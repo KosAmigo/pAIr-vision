@@ -73,6 +73,8 @@ class WebcamRules:
 class CheckRules:
     pass_hold_ms: int = 3000
     min_interval_ms: int = 500
+    # 스마트워치가 마지막으로 보인 뒤 이 시간 동안은 "있음"으로 본다. OWLv2 는 몇 초 주기로만 돌므로 그 주기의 2배 이상이어야 한다
+    smartwatch_hold_ms: int = 20000
 
 
 @dataclass(frozen=True)
@@ -146,6 +148,7 @@ def _parse_profile(name: str, raw: Mapping) -> Profile:
     check = CheckRules(
         pass_hold_ms=_positive("check", "pass_hold_ms", check_raw.get("pass_hold_ms", defaults_c.pass_hold_ms)),
         min_interval_ms=_positive("check", "min_interval_ms", check_raw.get("min_interval_ms", defaults_c.min_interval_ms)),
+        smartwatch_hold_ms=_positive("check", "smartwatch_hold_ms", check_raw.get("smartwatch_hold_ms", defaults_c.smartwatch_hold_ms)),
     )
     return Profile(
         name=name,
