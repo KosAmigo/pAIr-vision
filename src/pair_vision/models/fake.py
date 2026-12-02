@@ -18,6 +18,7 @@ from pair_vision.models.base import (
     Box,
     Detection,
     Detector,
+    FaceDet,
     Frame,
     HandDet,
     ObjectDet,
@@ -52,15 +53,16 @@ FAKE_OBJECTS: dict[str, ObjectDet] = {
 
 # 웹캠 가짜 상태(프레임 표식 `FAKE:<이름>`). 표식이 없으면 FRONT(보정 자세와 같은 정면).
 _SH = Shoulders(0.5, 0.7, 0.4)
+_FACE = (FaceDet(0.42, 0.25, 0.58, 0.5),)  # 몸 돌림 판정의 스케일 기준(얼굴 높이 0.25)
 WEBCAM_STATES: dict[str, WebcamFeatures] = {
-    "FRONT": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, _SH),
+    "FRONT": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, _SH, _FACE),
     "NO_FACE": WebcamFeatures(0, shoulders=_SH),
     "MULTI_FACE": WebcamFeatures(2, 0.0, 0.0, 0.0, 0.0, 0.0, _SH),
     "HEAD_TURN": WebcamFeatures(1, 40.0, 0.0, 0.0, 0.0, 0.0, _SH),
     "HEAD_DOWN": WebcamFeatures(1, 0.0, 35.0, 0.0, 0.0, 0.0, _SH),
     "GAZE_AWAY": WebcamFeatures(1, 0.0, 0.0, 0.7, 0.0, 0.0, _SH),
-    "TORSO_SHIFT": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, Shoulders(0.75, 0.7, 0.4)),
-    "TORSO_TURN": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, Shoulders(0.5, 0.7, 0.2)),
+    "TORSO_SHIFT": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, Shoulders(0.75, 0.7, 0.4), _FACE),
+    "TORSO_TURN": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, Shoulders(0.5, 0.7, 0.2), _FACE),
 }
 
 _MARKER = re.compile(rb"FAKE:([A-Z_]+)")

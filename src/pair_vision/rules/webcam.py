@@ -83,6 +83,22 @@ class WebcamBaseline:
     gaze_x: float
     gaze_y: float
     shoulders: Shoulders | None
+    face_height: float | None = None  # 보정 때 얼굴 박스 높이(프레임 비율). 어깨 폭의 스케일 기준
+
+
+def face_height(f: WebcamFeatures) -> float | None:
+    """가장 큰 얼굴 박스의 높이. 거리(스케일) 기준으로 쓴다. 높이는 고개 좌우 회전에 폭보다 덜 변한다."""
+    heights = [face.y1 - face.y0 for face in f.faces if face.y1 > face.y0]
+    return max(heights) if heights else None
+
+
+def normalized_shoulder_ratio(f: WebcamFeatures, b: WebcamBaseline) -> float | None:
+    """(어깨 폭 / 얼굴 높이) 를 보정 때 값으로 나눈 비율. 카메라에 가까워지거나 멀어지면 어깨와 얼굴이 같은 배율로
+    변해 1 에 머물고, 몸을 돌려 어깨만 좁아질 때만 1 에서 벗어난다. 스케일 기준(얼굴)이 없으면 None."""
+    fh = face_height(f)
+    if f.shoulders is None or b.shoulders is None or fh is None or not b.face_height or b.shoulders.width <= 0:
+        return None
+    return (f.shoulders.width / fh) / (b.shoulders.width / b.face_height)
 
 
 def angle_diff(a: float, b: float) -> float:
@@ -110,9 +126,11 @@ def webcam_conditions(f: WebcamFeatures, b: WebcamBaseline, t: WebcamThresholds)
             cond["torso_shift"] = True
         else:
             shift = math.hypot(f.shoulders.cx - b.shoulders.cx, f.shoulders.cy - b.shoulders.cy)
-            ratio = f.shoulders.width / b.shoulders.width
             cond["torso_shift"] = shift > t.torso_shift
-            cond["torso_turn"] = ratio < t.torso_width_min or ratio > t.torso_width_max
+            # 몸돌림은 얼굴 크기로 정규화한 어깨 폭 비율로만 본다(거리 변화는 무시). 얼굴 기준이 없으면 판정하지 않는다.
+            ratio = normalized_shoulder_ratio(f, b)
+            if ratio is not None:
+                cond["torso_turn"] = ratio < t.torso_width_min or ratio > t.torso_width_max
     return cond
 
 
@@ -127,7 +145,9 @@ def build_baseline(
     if len(faces) < max(min_samples, len(samples) * min_face_ratio):
         return None
     shoulders = [s.shoulders for s in samples if s.shoulders is not None]
+    heights = [h for h in (face_height(s) for s in faces) if h is not None]
     return WebcamBaseline(
+        face_height=statistics.median(heights) if heights else None,
         yaw=statistics.median(s.yaw for s in faces),
         pitch=statistics.median(s.pitch for s in faces),
         gaze_x=statistics.median(s.gaze_x or 0.0 for s in faces),
