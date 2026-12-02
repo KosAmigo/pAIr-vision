@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from pair_vision.evidence.events import SOURCE_BY_TYPE
-from pair_vision.models.base import Detection, Shoulders, WebcamFeatures
+from pair_vision.models.base import Detection, FaceDet, Shoulders, WebcamFeatures
 from pair_vision.models.fake import WEBCAM_STATES
 from pair_vision.models.webcam_features import (
     gaze_from_blendshapes,
@@ -26,13 +26,23 @@ from pair_vision.session.session import Session
 
 T = WebcamThresholds()
 SH = Shoulders(0.5, 0.7, 0.4)
-BASE = WebcamBaseline(yaw=2.0, pitch=5.0, gaze_x=0.0, gaze_y=0.0, shoulders=SH)
+FACE_H = 0.25  # 보정 때 얼굴 박스 높이
+BASE = WebcamBaseline(yaw=2.0, pitch=5.0, gaze_x=0.0, gaze_y=0.0, shoulders=SH, face_height=FACE_H)
+
+
+def face(height: float = FACE_H) -> tuple[FaceDet, ...]:
+    return (FaceDet(0.4, 0.3, 0.6, 0.3 + height),)
 
 
 def feat(**over):
-    d = dict(face_count=1, yaw=2.0, pitch=5.0, gaze_x=0.0, gaze_y=0.0, blink=0.0, shoulders=SH)
+    d = dict(face_count=1, yaw=2.0, pitch=5.0, gaze_x=0.0, gaze_y=0.0, blink=0.0, shoulders=SH, faces=face())
     d.update(over)
     return WebcamFeatures(**d)
+
+
+def scaled(k: float) -> WebcamFeatures:
+    """카메라에 가까워지면(k>1) 어깨와 얼굴이 같은 배율로 커진다. 어깨 중심은 그대로 둔다."""
+    return feat(shoulders=Shoulders(SH.cx, SH.cy, SH.width * k), faces=face(FACE_H * k))
 
 
 def test_front_pose_has_no_active_condition():
@@ -50,13 +60,33 @@ def test_front_pose_has_no_active_condition():
         ({"gaze_x": 0.6}, "gaze_away"),
         ({"gaze_y": 0.6}, "gaze_away"),
         ({"shoulders": Shoulders(0.7, 0.7, 0.4)}, "torso_shift"),
-        ({"shoulders": Shoulders(0.5, 0.7, 0.2)}, "torso_turn"),
+        ({"shoulders": Shoulders(0.5, 0.7, 0.2)}, "torso_turn"),  # 얼굴 크기는 그대로, 어깨만 절반으로 좁아짐
         ({"shoulders": Shoulders(0.5, 0.7, 0.6)}, "torso_turn"),
         ({"shoulders": None}, "torso_shift"),
     ],
 )
 def test_each_condition_triggers(over, label):
     assert webcam_conditions(feat(**over), BASE, T)[label] is True
+
+
+@pytest.mark.parametrize("k", [0.5, 0.6, 0.8, 1.25, 1.5, 2.0])
+def test_moving_closer_or_farther_is_not_torso_turn(k):
+    # 거리 변화만으로는 어깨 폭 비율이 크게 변해도(0.5~2배) 몸돌림이 아니다
+    assert webcam_conditions(scaled(k), BASE, T)["torso_turn"] is False
+
+
+def test_real_rotation_is_caught_even_when_also_moving_closer():
+    # 가까이 오면서(1.5배) 어깨만 절반으로 좁아짐 -> 정규화 비율 0.5 -> 몸돌림
+    f = feat(shoulders=Shoulders(SH.cx, SH.cy, SH.width * 1.5 * 0.5), faces=face(FACE_H * 1.5))
+    assert webcam_conditions(f, BASE, T)["torso_turn"] is True
+
+
+def test_torso_turn_is_not_judged_without_face_scale():
+    # 얼굴 박스가 없으면(스케일 기준 없음) 어깨 폭만으로 추측하지 않는다
+    cond = webcam_conditions(feat(faces=(), shoulders=Shoulders(0.5, 0.7, 0.2)), BASE, T)
+    assert "torso_turn" not in cond
+    no_base = WebcamBaseline(yaw=2.0, pitch=5.0, gaze_x=0.0, gaze_y=0.0, shoulders=SH)
+    assert "torso_turn" not in webcam_conditions(feat(shoulders=Shoulders(0.5, 0.7, 0.2)), no_base, T)
 
 
 def test_blink_suppresses_gaze_and_no_face_has_no_head_conditions():
