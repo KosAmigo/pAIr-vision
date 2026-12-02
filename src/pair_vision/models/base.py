@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -64,6 +65,14 @@ class Shoulders:
     cx: float
     cy: float
     width: float
+    tilt_deg: float = 0.0  # 어깨선 기울기(도). 화면 왼쪽 어깨→오른쪽 어깨 방향, +는 오른쪽이 아래. 좌우 비대칭 신호
+
+
+def shoulder_tilt_deg(x1: float, y1: float, x2: float, y2: float) -> float:
+    """두 어깨 점으로 어깨선 기울기(도, -90~90). 화면 x 가 작은 점을 시작으로 해서 어느 쪽이 사람의 왼/오른쪽인지와 무관하다."""
+    if x2 < x1:
+        x1, y1, x2, y2 = x2, y2, x1, y1
+    return math.degrees(math.atan2(y2 - y1, x2 - x1))
 
 
 @dataclass(frozen=True)

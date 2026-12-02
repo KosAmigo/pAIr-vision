@@ -11,7 +11,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from pair_vision.models.base import FaceDet, HandDet, Shoulders, WebcamFeatures
+from pair_vision.models.base import FaceDet, HandDet, Shoulders, WebcamFeatures, shoulder_tilt_deg
 from pair_vision.models.face_geometry import MAX_FACES, box_from_points, inside_frame
 
 LEFT_HAND = 91
@@ -87,7 +87,8 @@ def shoulders_from_keypoints(kps: np.ndarray, scores: np.ndarray, width: int, he
     lx, ly, rx, ry = left[0] / width, left[1] / height, right[0] / width, right[1] / height
     if not all(0 <= v <= 1 for v in (lx, ly, rx, ry)):
         return None  # 프레임 밖으로 추정된 어깨는 "안 보임"(MediaPipe 와 같은 규칙)
-    return Shoulders(cx=(lx + rx) / 2, cy=(ly + ry) / 2, width=math.hypot(lx - rx, ly - ry))
+    tilt = shoulder_tilt_deg(left[0], left[1], right[0], right[1])  # 픽셀 좌표로 재서 가로세로 비율 왜곡이 없다
+    return Shoulders(cx=(lx + rx) / 2, cy=(ly + ry) / 2, width=math.hypot(lx - rx, ly - ry), tilt_deg=tilt)
 
 
 def _ear(kps: np.ndarray, scores: np.ndarray, index: int, width: int, height: int) -> tuple[float, float] | None:

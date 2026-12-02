@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from pair_vision.evidence.events import SOURCE_BY_TYPE
-from pair_vision.models.base import Detection, FaceDet, Shoulders, WebcamFeatures
+from pair_vision.models.base import Detection, FaceDet, Shoulders, WebcamFeatures, shoulder_tilt_deg
 from pair_vision.models.fake import WEBCAM_STATES
 from pair_vision.models.webcam_features import (
     gaze_from_blendshapes,
@@ -60,8 +60,8 @@ def test_front_pose_has_no_active_condition():
         ({"gaze_x": 0.6}, "gaze_away"),
         ({"gaze_y": 0.6}, "gaze_away"),
         ({"shoulders": Shoulders(0.7, 0.7, 0.4)}, "torso_shift"),
-        ({"shoulders": Shoulders(0.5, 0.7, 0.2)}, "torso_turn"),  # 얼굴 크기는 그대로, 어깨만 절반으로 좁아짐
-        ({"shoulders": Shoulders(0.5, 0.7, 0.6)}, "torso_turn"),
+        ({"shoulders": Shoulders(0.5, 0.7, 0.2, tilt_deg=8.0)}, "torso_turn"),  # 얼굴 크기는 그대로, 어깨만 절반 + 기울기 변화
+        ({"shoulders": Shoulders(0.5, 0.7, 0.6, tilt_deg=-8.0)}, "torso_turn"),
         ({"shoulders": None}, "torso_shift"),
     ],
 )
@@ -77,8 +77,28 @@ def test_moving_closer_or_farther_is_not_torso_turn(k):
 
 def test_real_rotation_is_caught_even_when_also_moving_closer():
     # 가까이 오면서(1.5배) 어깨만 절반으로 좁아짐 -> 정규화 비율 0.5 -> 몸돌림
-    f = feat(shoulders=Shoulders(SH.cx, SH.cy, SH.width * 1.5 * 0.5), faces=face(FACE_H * 1.5))
+    f = feat(shoulders=Shoulders(SH.cx, SH.cy, SH.width * 1.5 * 0.5, tilt_deg=8.0), faces=face(FACE_H * 1.5))
     assert webcam_conditions(f, BASE, T)["torso_turn"] is True
+
+
+def test_width_change_without_shoulder_asymmetry_is_not_torso_turn():
+    # 폭만 줄고 어깨선 기울기 변화가 임계값(4도) 이하면 몸돌림이 아니다. 경계: 4도는 아니고 5도는 맞다
+    narrow = Shoulders(SH.cx, SH.cy, SH.width * 0.5)
+    assert webcam_conditions(feat(shoulders=narrow), BASE, T)["torso_turn"] is False
+    assert webcam_conditions(feat(shoulders=Shoulders(SH.cx, SH.cy, SH.width * 0.5, tilt_deg=4.0)), BASE, T)["torso_turn"] is False
+    assert webcam_conditions(feat(shoulders=Shoulders(SH.cx, SH.cy, SH.width * 0.5, tilt_deg=5.0)), BASE, T)["torso_turn"] is True
+
+
+def test_tilt_is_compared_with_baseline_tilt():
+    base = WebcamBaseline(yaw=2.0, pitch=5.0, gaze_x=0.0, gaze_y=0.0, shoulders=SH, tilt_deg=6.0, face_height=FACE_H)
+    narrow = Shoulders(SH.cx, SH.cy, SH.width * 0.5, tilt_deg=6.0)  # 처음부터 6도 기울어 있었다
+    assert webcam_conditions(feat(shoulders=narrow), base, T)["torso_turn"] is False
+
+
+def test_shoulder_tilt_deg_is_independent_of_which_side_is_which():
+    assert shoulder_tilt_deg(0.4, 0.7, 0.6, 0.7) == 0
+    assert shoulder_tilt_deg(0.6, 0.8, 0.4, 0.7) == pytest.approx(shoulder_tilt_deg(0.4, 0.7, 0.6, 0.8))
+    assert shoulder_tilt_deg(0.4, 0.7, 0.6, 0.8) > 0  # 화면 오른쪽이 아래
 
 
 def test_torso_turn_is_not_judged_without_face_scale():
@@ -108,6 +128,7 @@ def test_baseline_median_and_rejects_poor_samples():
     assert build_baseline([feat(), feat(), feat(face_count=2)], min_samples=3) is None  # 정면 1얼굴 3개 미만
     no_sh = build_baseline([feat(shoulders=None)] * 4, min_samples=3)
     assert no_sh is not None and no_sh.shoulders is None
+    assert b.face_height == pytest.approx(FACE_H) and b.tilt_deg == 0.0
 
 
 def test_head_pose_from_identity_and_rotation():

@@ -62,7 +62,7 @@ WEBCAM_STATES: dict[str, WebcamFeatures] = {
     "HEAD_DOWN": WebcamFeatures(1, 0.0, 35.0, 0.0, 0.0, 0.0, _SH),
     "GAZE_AWAY": WebcamFeatures(1, 0.0, 0.0, 0.7, 0.0, 0.0, _SH),
     "TORSO_SHIFT": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, Shoulders(0.75, 0.7, 0.4), _FACE),
-    "TORSO_TURN": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, Shoulders(0.5, 0.7, 0.2), _FACE),
+    "TORSO_TURN": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, Shoulders(0.5, 0.7, 0.2, tilt_deg=8.0), _FACE),
 }
 
 _MARKER = re.compile(rb"FAKE:([A-Z_]+)")
