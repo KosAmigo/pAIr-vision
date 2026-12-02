@@ -6,7 +6,7 @@ from pair_vision.models.base import Box, Detection
 from pair_vision.rules.config import CheckRules
 
 EDGE = 0.01
-ITEM_ORDER = ("keyboard", "mouse", "leftHand", "rightHand", "desk")
+ITEM_ORDER = ("keyboard", "mouse", "leftHand", "rightHand", "desk", "noSmartwatch")
 
 
 def _inside_any(hand_x: float, hand_y: float, boxes: list[Box]) -> bool:
@@ -37,6 +37,7 @@ class CheckEvaluator:
     def reset(self) -> None:
         self._hold_start_ms: int | None = None
         self._last_sent_ms: int | None = None
+        self._watch_seen_ms: int | None = None  # 스마트워치를 마지막으로 본 시각
 
     def evaluate(self, det: Detection) -> dict | None:
         """휴대폰 프레임 하나를 판정. 너무 자주(0.5초 안) 부르면 None(보내지 않음)."""
@@ -68,6 +69,8 @@ class CheckEvaluator:
             "leftHand": left,
             "rightHand": right,
             "desk": det.desk_visible,
+            # true = 스마트워치가 보이지 않음. OWLv2 는 몇 초 주기로만 돌아 스마트워치 결과가 없는 프레임이 많으므로 마지막으로 본 뒤 일정 시간 "있음"으로 유지한다
+            "noSmartwatch": not self._watch_recent(det),
         }
         hints: list[str] = []
         if not items["keyboard"]:
@@ -80,5 +83,13 @@ class CheckEvaluator:
             hints.append("RIGHT_HAND_MISSING")
         if not items["desk"]:
             hints.append("DESK_PARTIAL")
+        if not items["noSmartwatch"]:
+            hints.append("SMARTWATCH_DETECTED")
         hints += _edge_hints("KEYBOARD", det.keyboard)
         return items, hints
+
+    def _watch_recent(self, det: Detection) -> bool:
+        """이 프레임에서 스마트워치가 보였거나, 마지막으로 본 지 smartwatch_hold_ms 안이면 True."""
+        if any(o.label == "smartwatch" for o in det.objects):
+            self._watch_seen_ms = det.recv_ms
+        return self._watch_seen_ms is not None and det.recv_ms - self._watch_seen_ms <= self._rules.smartwatch_hold_ms
