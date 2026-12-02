@@ -9,7 +9,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from pair_vision.models.base import FaceDet, Shoulders, WebcamFeatures
+from pair_vision.models.base import FaceDet, Shoulders, WebcamFeatures, shoulder_tilt_deg
 from pair_vision.models.face_geometry import MAX_FACES, box_from_points
 
 RAD = 180 / math.pi
@@ -64,6 +64,7 @@ def shoulders_from_pose(landmarks: Sequence[Landmark] | None) -> Shoulders | Non
         cx=(left.x + right.x) / 2,
         cy=(left.y + right.y) / 2,
         width=math.hypot(left.x - right.x, left.y - right.y),
+        tilt_deg=shoulder_tilt_deg(left.x, left.y, right.x, right.y),  # 프레임 비율 좌표라 4:3 이면 각도가 조금 왜곡된다
     )
 
 

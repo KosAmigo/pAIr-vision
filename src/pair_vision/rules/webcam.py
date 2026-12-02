@@ -74,6 +74,7 @@ class WebcamThresholds:
     torso_shift: float = 0.12
     torso_width_min: float = 0.72
     torso_width_max: float = 1.35
+    torso_tilt_deg: float = 4.0  # 몸돌림 인정에 필요한 어깨선 기울기 변화(도). 처음 값이라 실측으로 조정한다
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,7 @@ class WebcamBaseline:
     gaze_x: float
     gaze_y: float
     shoulders: Shoulders | None
+    tilt_deg: float = 0.0  # 보정 때 어깨선 기울기(도)
     face_height: float | None = None  # 보정 때 얼굴 박스 높이(프레임 비율). 어깨 폭의 스케일 기준
 
 
@@ -130,7 +132,10 @@ def webcam_conditions(f: WebcamFeatures, b: WebcamBaseline, t: WebcamThresholds)
             # 몸돌림은 얼굴 크기로 정규화한 어깨 폭 비율로만 본다(거리 변화는 무시). 얼굴 기준이 없으면 판정하지 않는다.
             ratio = normalized_shoulder_ratio(f, b)
             if ratio is not None:
-                cond["torso_turn"] = ratio < t.torso_width_min or ratio > t.torso_width_max
+                # 폭 변화(스케일 보정 뒤)와 어깨선 좌우 비대칭이 함께일 때만 몸돌림
+                width_off = ratio < t.torso_width_min or ratio > t.torso_width_max
+                asym = abs(f.shoulders.tilt_deg - b.tilt_deg) > t.torso_tilt_deg
+                cond["torso_turn"] = width_off and asym
     return cond
 
 
@@ -147,6 +152,7 @@ def build_baseline(
     shoulders = [s.shoulders for s in samples if s.shoulders is not None]
     heights = [h for h in (face_height(s) for s in faces) if h is not None]
     return WebcamBaseline(
+        tilt_deg=statistics.median(s.tilt_deg for s in shoulders) if shoulders else 0.0,
         face_height=statistics.median(heights) if heights else None,
         yaw=statistics.median(s.yaw for s in faces),
         pitch=statistics.median(s.pitch for s in faces),

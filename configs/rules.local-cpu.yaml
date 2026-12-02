@@ -40,6 +40,7 @@ profiles:
         torso_shift: 0.12
         torso_width_min: 0.72
         torso_width_max: 1.35
+        torso_tilt_deg: 4.0
       rules:
         no_face:     { min_ms: 2000, gap_ms: 2500, cooldown_ms: 8000 }
         multi_face:  { min_ms: 1000, gap_ms: 2500, cooldown_ms: 8000 }
