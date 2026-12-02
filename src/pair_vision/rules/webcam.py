@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import math
 import statistics
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from pair_vision.models.base import Shoulders, WebcamFeatures
+from pair_vision.models.base import FaceDet, Shoulders, WebcamFeatures
 
 # 규칙 라벨 -> 이벤트 유형 (모두 source=PC_CAM)
 WEBCAM_EVENT_TYPES = {
@@ -23,6 +23,42 @@ WEBCAM_EVENT_TYPES = {
     "torso_shift": "TORSO_SHIFT",
     "torso_turn": "TORSO_TURN",
 }
+
+
+# 증거사진에 좌표를 싣는 규칙: 얼굴 계열은 faces, 몸통 계열은 shoulders. no_face 는 얼굴이 없어 싣지 않는다.
+FACE_LABELS = ("multi_face", "head_turn", "head_down", "gaze_away")
+SHOULDER_LABELS = ("torso_shift", "torso_turn")
+
+
+def _face_item(recv_ms: int, face: FaceDet) -> dict:
+    def ear(p: tuple[float, float] | None) -> dict | None:
+        return None if p is None else {"x": p[0], "y": p[1]}
+
+    return {
+        "recvMs": recv_ms, "x0": face.x0, "y0": face.y0, "x1": face.x1, "y1": face.y1,
+        "yaw": face.yaw, "pitch": face.pitch, "leftEar": ear(face.left_ear), "rightEar": ear(face.right_ear),
+    }
+
+
+def webcam_extras(
+    recv_ms: int, features: WebcamFeatures | None, present: Mapping[str, float]
+) -> dict[str, dict[str, list[dict]]]:
+    """이번 프레임에서 성립한 규칙 라벨 -> {faces|shoulders: 항목들}. 이벤트 detail 에 구간 동안 모인다(계약 §3-4)."""
+    if features is None:
+        return {}
+    faces = [_face_item(recv_ms, f) for f in features.faces]
+    shoulders = (
+        [{"recvMs": recv_ms, "cx": features.shoulders.cx, "cy": features.shoulders.cy, "width": features.shoulders.width}]
+        if features.shoulders is not None
+        else []
+    )
+    extras: dict[str, dict[str, list[dict]]] = {}
+    for label in present:
+        if label in FACE_LABELS and faces:
+            extras[label] = {"faces": faces}
+        elif label in SHOULDER_LABELS and shoulders:
+            extras[label] = {"shoulders": shoulders}
+    return extras
 
 
 @dataclass(frozen=True)

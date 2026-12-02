@@ -9,12 +9,14 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from pair_vision.models.base import Shoulders, WebcamFeatures
+from pair_vision.models.base import FaceDet, Shoulders, WebcamFeatures
+from pair_vision.models.face_geometry import MAX_FACES, box_from_points
 
 RAD = 180 / math.pi
 VISIBLE = 0.5
 L_SHOULDER = 11
 R_SHOULDER = 12
+NOSE, L_EAR, R_EAR = 0, 7, 8  # 포즈 랜드마크 번호(왼/오른은 사람 기준)
 
 
 class Landmark(Protocol):
@@ -65,11 +67,46 @@ def shoulders_from_pose(landmarks: Sequence[Landmark] | None) -> Shoulders | Non
     )
 
 
+def _ear(pose_landmarks: Sequence[Landmark] | None, index: int) -> tuple[float, float] | None:
+    """귀 좌표. 안 보이거나 프레임 밖이면 None(거짓 좌표를 넣지 않는다)."""
+    if not pose_landmarks or len(pose_landmarks) <= index:
+        return None
+    lm = pose_landmarks[index]
+    return (lm.x, lm.y) if _visible(lm) else None
+
+
+def faces_from_landmarks(
+    face_landmarks: Sequence[Sequence[Landmark]] | None,
+    matrices: Sequence[Sequence[Sequence[float]]] | None,
+    pose_landmarks: Sequence[Landmark] | None,
+) -> tuple[FaceDet, ...]:
+    """얼굴마다 박스(랜드마크 범위 + 여백)·머리 각도. 귀는 포즈 코가 박스 안에 있는 얼굴에만 붙인다(포즈는 한 사람)."""
+    nose = pose_landmarks[NOSE] if pose_landmarks and len(pose_landmarks) > NOSE and _visible(pose_landmarks[NOSE]) else None
+    faces: list[FaceDet] = []
+    for i, landmarks in enumerate((face_landmarks or ())[:MAX_FACES]):
+        box = box_from_points((lm.x, lm.y) for lm in landmarks)
+        if box is None:
+            continue
+        yaw = pitch = None
+        if matrices is not None and i < len(matrices):
+            yaw, pitch, _ = head_pose_from_matrix(matrices[i])
+        owns_pose = nose is not None and box[0] <= nose.x <= box[2] and box[1] <= nose.y <= box[3]
+        faces.append(FaceDet(
+            *box, yaw=yaw, pitch=pitch,
+            left_ear=_ear(pose_landmarks, L_EAR) if owns_pose else None,
+            right_ear=_ear(pose_landmarks, R_EAR) if owns_pose else None,
+        ))
+    return tuple(faces)
+
+
 def webcam_features(
     face_count: int,
     matrix: Sequence[Sequence[float]] | None,
     blendshapes: Mapping[str, float] | None,
     pose_landmarks: Sequence[Landmark] | None,
+    *,
+    face_landmarks: Sequence[Sequence[Landmark]] | None = None,
+    matrices: Sequence[Sequence[Sequence[float]]] | None = None,
 ) -> WebcamFeatures:
     yaw = pitch = gaze_x = gaze_y = blink = None
     if face_count >= 1:
@@ -80,4 +117,5 @@ def webcam_features(
     return WebcamFeatures(
         face_count=face_count, yaw=yaw, pitch=pitch, gaze_x=gaze_x, gaze_y=gaze_y, blink=blink,
         shoulders=shoulders_from_pose(pose_landmarks),
+        faces=faces_from_landmarks(face_landmarks, matrices if matrices is not None else ([matrix] if matrix else None), pose_landmarks),
     )

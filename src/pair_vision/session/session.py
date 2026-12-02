@@ -6,7 +6,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-from pair_vision.models.base import PHONE, WEBCAM, Box, Detection, WebcamFeatures
+from pair_vision.models.base import PHONE, WEBCAM, Box, Detection, ObjectDet, WebcamFeatures
 from pair_vision.rules.check import CheckEvaluator
 from pair_vision.rules.config import Profile
 from pair_vision.rules.geometry import to_hand_frame
@@ -17,6 +17,7 @@ from pair_vision.rules.webcam import (
     WebcamBaseline,
     build_baseline,
     webcam_conditions,
+    webcam_extras,
 )
 
 IDLE_AFTER_S = 5.0  # 계약: idle = 최근 5초 프레임 없음
@@ -37,7 +38,7 @@ class Session:
         self.profile = profile
         self.engine = HandRuleEngine(profile.hands)
         self.objects = ObjectRuleEngine(profile.objects)
-        self.webcam_rules = ObjectRuleEngine(profile.webcam.rules, WEBCAM_EVENT_TYPES)
+        self.webcam_rules = ObjectRuleEngine(profile.webcam.rules, WEBCAM_EVENT_TYPES, with_boxes=False)
         self._baseline: WebcamBaseline | None = None
         self._calib_samples: list[WebcamFeatures] = []
         self.checker = CheckEvaluator(profile.check, profile.hands.area_margin)
@@ -95,7 +96,8 @@ class Session:
             return SessionOutput()  # 분석 결과가 없는 프레임(모델 없음)은 "이상 없음"으로도 "이상"으로도 세지 않는다
         cond = webcam_conditions(det.webcam, self._baseline, self.profile.webcam.thresholds)
         present = {label: 1.0 for label, active in cond.items() if active}
-        return SessionOutput(events=self.webcam_rules.feed(det.recv_ms, present))
+        extras = webcam_extras(det.recv_ms, det.webcam, present)
+        return SessionOutput(events=self.webcam_rules.feed(det.recv_ms, present, extras=extras))
 
     def _update_calibration(self, det: Detection) -> None:
         """보정: calibration_ms 동안 웹캠 특징을 모아 중앙값으로 기준 자세를 만든다.
@@ -126,12 +128,24 @@ class Session:
         area = [b for b in (self._keyboard, self._mouse) if b is not None]
         frame = to_hand_frame(det, area, self.profile.hands.area_margin)
         events = self.engine.feed(frame)
-        events += self.objects.feed(det.recv_ms, self._present_objects(det))
+        events += self.objects.feed(det.recv_ms, self._present_objects(det), self._present_boxes(det))
         return SessionOutput(events=events)
 
     @staticmethod
-    def _present_objects(det: Detection) -> dict[str, float]:
-        present = {o.label: o.score for o in det.objects if o.label in ("tablet", "note", "smartwatch")}
+    def _best_objects(det: Detection) -> dict[str, ObjectDet]:
+        best: dict[str, ObjectDet] = {}
+        for o in det.objects:
+            if o.label in ("tablet", "note", "smartwatch") and (o.label not in best or o.score > best[o.label].score):
+                best[o.label] = o
+        return best
+
+    @classmethod
+    def _present_boxes(cls, det: Detection) -> dict[str, Box]:
+        return {label: o.box for label, o in cls._best_objects(det).items()}
+
+    @classmethod
+    def _present_objects(cls, det: Detection) -> dict[str, float]:
+        present = {label: o.score for label, o in cls._best_objects(det).items()}
         count = det.hand_count if det.hand_count is not None else len(det.hands)
         if count >= 3:
             present["many_hands"] = 1.0

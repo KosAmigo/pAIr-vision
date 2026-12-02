@@ -249,7 +249,10 @@ class RealDetector(Detector):
         landmarks = self._last_pose.get(frame.key)
         return Detection(
             key=frame.key, channel=frame.channel, seq=frame.seq, recv_ms=frame.recv_ms,
-            webcam=webcam_features(count, matrix, blend, landmarks),
+            webcam=webcam_features(
+                count, matrix, blend, landmarks,
+                face_landmarks=face.face_landmarks, matrices=face.facial_transformation_matrixes,
+            ),
         )
 
     # --- D-FINE·OWLv2: 여러 장 한 번에(묶음 추론). 한 장씩 경로도 같은 함수를 1장으로 부른다 ---

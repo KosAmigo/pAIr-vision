@@ -11,12 +11,14 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from pair_vision.models.base import HandDet, Shoulders, WebcamFeatures
+from pair_vision.models.base import FaceDet, HandDet, Shoulders, WebcamFeatures
+from pair_vision.models.face_geometry import MAX_FACES, box_from_points, inside_frame
 
 LEFT_HAND = 91
 RIGHT_HAND = 112
 FACE_START, FACE_END = 23, 91
 L_SHOULDER, R_SHOULDER = 5, 6
+L_EAR, R_EAR = 3, 4  # COCO 몸 키포인트의 귀(왼/오른은 사람 기준)
 VISIBLE = 0.5
 
 # 머리 각도 계산에 쓰는 얼굴 6점(iBUG 68점 번호): 코끝 30, 턱 8, 눈 바깥 끝 36·45, 입 끝 48·54.
@@ -88,6 +90,49 @@ def shoulders_from_keypoints(kps: np.ndarray, scores: np.ndarray, width: int, he
     return Shoulders(cx=(lx + rx) / 2, cy=(ly + ry) / 2, width=math.hypot(lx - rx, ly - ry))
 
 
+def _ear(kps: np.ndarray, scores: np.ndarray, index: int, width: int, height: int) -> tuple[float, float] | None:
+    """귀 좌표(프레임 비율). 점수가 낮거나 프레임 밖이면 None(거짓 좌표를 넣지 않는다)."""
+    if scores[index] < VISIBLE:
+        return None
+    x, y = float(kps[index][0]) / width, float(kps[index][1]) / height
+    return (x, y) if inside_frame(x, y) else None
+
+
+def face_from_keypoints(
+    kps: np.ndarray, scores: np.ndarray, width: int, height: int, yaw_scale: float, pitch_scale: float
+) -> FaceDet | None:
+    """사람 한 명의 얼굴 박스(보이는 얼굴 점의 범위 + 여백)·머리 각도·귀."""
+    face_kps, face_sc = kps[FACE_START:FACE_END], scores[FACE_START:FACE_END]
+    points = [(float(p[0]) / width, float(p[1]) / height) for p, s in zip(face_kps, face_sc, strict=True) if s >= VISIBLE]
+    box = box_from_points(points)
+    if box is None:
+        return None
+    pose = head_pose(face_kps, width, height, yaw_scale, pitch_scale)
+    yaw, pitch = pose if pose is not None else (None, None)
+    return FaceDet(
+        *box, yaw=yaw, pitch=pitch,
+        left_ear=_ear(kps, scores, L_EAR, width, height), right_ear=_ear(kps, scores, R_EAR, width, height),
+    )
+
+
+def faces_from_keypoints(
+    persons_kps: Sequence[np.ndarray],
+    persons_scores: Sequence[np.ndarray],
+    width: int,
+    height: int,
+    *,
+    face_threshold: float,
+    yaw_scale: float,
+    pitch_scale: float,
+) -> tuple[FaceDet, ...]:
+    """얼굴 점수가 기준값 이상인 사람마다 얼굴 하나(얼굴 점수 높은 순, 최대 MAX_FACES)."""
+    ranked = sorted(
+        ((face_score(s), k, s) for k, s in zip(persons_kps, persons_scores, strict=True)), key=lambda t: t[0], reverse=True
+    )
+    faces = (face_from_keypoints(k, s, width, height, yaw_scale, pitch_scale) for score, k, s in ranked if score >= face_threshold)
+    return tuple(f for f in faces if f is not None)[:MAX_FACES]
+
+
 def webcam_from_keypoints(
     persons_kps: Sequence[np.ndarray],
     persons_scores: Sequence[np.ndarray],
@@ -103,10 +148,14 @@ def webcam_from_keypoints(
     count = sum(1 for s in face_scores if s >= face_threshold)
     if not persons_kps:
         return WebcamFeatures(face_count=0)
+    faces = faces_from_keypoints(
+        persons_kps, persons_scores, width, height,
+        face_threshold=face_threshold, yaw_scale=yaw_scale, pitch_scale=pitch_scale,
+    )
     main = int(np.argmax(face_scores))
     shoulders = shoulders_from_keypoints(persons_kps[main], persons_scores[main], width, height)
     if count == 0:
         return WebcamFeatures(face_count=0, shoulders=shoulders)
     pose = head_pose(persons_kps[main][FACE_START:FACE_END], width, height, yaw_scale, pitch_scale)
     yaw, pitch = pose if pose is not None else (None, None)
-    return WebcamFeatures(face_count=count, yaw=yaw, pitch=pitch, shoulders=shoulders)
+    return WebcamFeatures(face_count=count, yaw=yaw, pitch=pitch, shoulders=shoulders, faces=faces)

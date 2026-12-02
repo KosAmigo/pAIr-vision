@@ -141,3 +141,80 @@ def test_model_engine_flags_parse_and_validate():
     assert (m.fp16, m.fast_preprocess, m.person_box_interval_ms) == (False, False, 0)
     with pytest.raises(ValueError, match="fp16"):
         parse_rules({**base, "models": {"fp16": "yes"}})
+
+
+# --- 증거사진용 박스(detail.boxes) ---
+
+def box_engine():
+    return engine(tablet=ObjectRule(min_ms=0, gap_ms=10000, cooldown_ms=0))
+
+
+def test_event_detail_has_boxes_with_recv_ms_and_score():
+    e = box_engine()
+    ev = e.feed(1000, {"tablet": 0.8}, {"tablet": Box(0.1, 0.2, 0.3, 0.4)})[0]
+    assert ev.detail["boxes"] == [{"recvMs": 1000, "x0": 0.1, "y0": 0.2, "x1": 0.3, "y1": 0.4, "score": 0.8}]
+    assert ev.detail["label"] == "tablet" and ev.detail["samples"] == 1 and ev.detail["maxScore"] == 0.8
+
+
+def test_boxes_default_empty_when_none_given():
+    ev = box_engine().feed(1000, {"tablet": 0.8})[0]
+    assert ev.detail["boxes"] == []
+
+
+def test_final_event_has_all_boxes_in_time_order():
+    e = box_engine()
+    first = e.feed(0, {"tablet": 0.5}, {"tablet": Box(0, 0, 0.1, 0.1)})[0]
+    e.feed(2000, {"tablet": 0.6}, {"tablet": Box(0.1, 0.1, 0.2, 0.2)})
+    final = e.flush()[0]
+    assert len(first.detail["boxes"]) == 1  # 처음 이벤트는 그 시점까지만
+    assert [b["recvMs"] for b in final.detail["boxes"]] == [0, 2000] and final.final
+
+
+def test_boxes_capped_keeping_highest_scores():
+    from pair_vision.rules.objects import MAX_EVENT_BOXES
+
+    e = box_engine()
+    for i in range(MAX_EVENT_BOXES + 4):
+        e.feed(i * 1000, {"tablet": round(0.1 + i * 0.01, 2)}, {"tablet": Box(0, 0, 0.1, 0.1)})
+    boxes = e.flush()[0].detail["boxes"]
+    assert len(boxes) == MAX_EVENT_BOXES
+    assert min(b["score"] for b in boxes) == round(0.1 + 4 * 0.01, 2)  # 점수 낮은 앞쪽 4개가 빠진다
+    assert [b["recvMs"] for b in boxes] == sorted(b["recvMs"] for b in boxes)
+
+
+def test_boxes_cleared_after_event_closes():
+    e = engine(tablet=ObjectRule(min_ms=0, gap_ms=2000, cooldown_ms=0))
+    e.feed(0, {"tablet": 0.5}, {"tablet": Box(0, 0, 0.1, 0.1)})
+    e.feed(10000, {})  # 끊김 -> final 로 닫힘
+    ev = e.feed(20000, {"tablet": 0.5}, {"tablet": Box(0.5, 0.5, 0.6, 0.6)})[0]
+    assert [b["recvMs"] for b in ev.detail["boxes"]] == [20000]
+    e.reset()
+    ev = e.feed(30000, {"tablet": 0.5}, {"tablet": Box(0.7, 0.7, 0.8, 0.8)})[0]
+    assert [b["recvMs"] for b in ev.detail["boxes"]] == [30000]
+
+
+def test_session_passes_best_box_per_label(rules):
+    s = Session("K", "exam", 0, rules.profile("default"))
+    low = ObjectDet("tablet", 0.4, Box(0, 0, 0.1, 0.1))
+    high = ObjectDet("tablet", 0.9, Box(0.5, 0.5, 0.7, 0.7))
+    events = []
+    for t in (0, 10000, 20000):
+        events += s.on_detection(phone_det(t, objects=[low, high])).events
+    boxes = events[0].detail["boxes"]
+    assert [b["recvMs"] for b in boxes] == [0, 10000, 20000]
+    assert all((b["x0"], b["y0"], b["x1"], b["y1"], b["score"]) == (0.5, 0.5, 0.7, 0.7, 0.9) for b in boxes)
+
+
+def test_many_hands_has_no_boxes(rules):
+    s = Session("K", "exam", 0, rules.profile("default"))
+    events = []
+    for t in range(0, 7000, 1000):
+        events += s.on_detection(phone_det(t, hands=3)).events
+    assert events[0].detail.get("boxes", []) == []
+
+
+def test_callback_body_carries_boxes(rules):
+    ev = box_engine().feed(1_764_000_000_000, {"tablet": 0.8}, {"tablet": Box(0.1, 0.2, 0.3, 0.4)})[0]
+    body = build_callback_event("K" * 22, ev, rules.version)
+    assert body["detail"]["boxes"][0] == {
+        "recvMs": 1_764_000_000_000, "x0": 0.1, "y0": 0.2, "x1": 0.3, "y1": 0.4, "score": 0.8}

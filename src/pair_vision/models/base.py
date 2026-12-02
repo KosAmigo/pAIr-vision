@@ -67,6 +67,20 @@ class Shoulders:
 
 
 @dataclass(frozen=True)
+class FaceDet:
+    """웹캠 프레임의 얼굴 하나. 좌표는 프레임 비율(0~1). 귀는 사람 기준 왼/오른쪽이고, 못 찾으면 None(거짓 좌표를 넣지 않는다)."""
+
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    yaw: float | None = None
+    pitch: float | None = None
+    left_ear: tuple[float, float] | None = None
+    right_ear: tuple[float, float] | None = None
+
+
+@dataclass(frozen=True)
 class WebcamFeatures:
     """웹캠 한 프레임의 얼굴·몸통 특징값 (프론트 pcRules.ts 의 PcFeatures 와 같은 뜻)."""
 
@@ -77,6 +91,7 @@ class WebcamFeatures:
     gaze_y: float | None = None  # +는 아래(-1~1)
     blink: float | None = None  # 눈 감김(0~1)
     shoulders: Shoulders | None = None
+    faces: tuple[FaceDet, ...] = ()  # 증거사진 표시용 얼굴 박스(최대 3얼굴). 규칙 판정에는 쓰지 않는다
 
 
 @dataclass(frozen=True)
