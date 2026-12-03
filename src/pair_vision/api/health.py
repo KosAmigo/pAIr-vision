@@ -26,6 +26,7 @@ def readyz(core: Core = Depends(get_core)) -> JSONResponse:
         "sessions": len(core.registry),
         "maxSessions": core.registry.max_sessions,
         "draining": core.registry.draining,
+        "sessionStates": core.registry.summary(),
         "version": core.settings.version,
         "rulesVersion": core.rules.version,
     }

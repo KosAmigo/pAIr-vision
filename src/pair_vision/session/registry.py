@@ -47,7 +47,10 @@ class SessionRegistry:
     ) -> StartResult:
         existing = self._sessions.get(key)
         if existing is not None:  # 멱등: 보정·타이머 유지
-            if recalibrate:
+            if mode == "exam" and existing.mode == "check":
+                # 백엔드가 새로 만든 방이 처음부터 exam 이면 /mode 없이 start(exam) 만 온다. check 에 머물면 시험 판정이 안 돈다
+                existing.switch_to_exam(started_at_ms)
+            elif recalibrate:  # exam -> check 로는 되돌리지 않는다
                 existing.recalibrate()
             return StartResult(existing, resumed=True)
         profile = self._rules.profile(profile_name)
@@ -63,3 +66,15 @@ class SessionRegistry:
 
     def remove(self, key: str) -> Session | None:
         return self._sessions.pop(key, None)
+
+    def summary(self) -> dict[str, int]:
+        """모드·보정 상태별 세션 수(키 없이 개수만): 운영에서 check 에 머문 세션이나 보정이 안 끝나는 세션을 찾는 용도."""
+        counts = {"check": 0, "examCalibrating": 0, "examCalibrated": 0}
+        for s in self._sessions.values():
+            if s.mode != "exam":
+                counts["check"] += 1
+            elif s.calibration == "done":
+                counts["examCalibrated"] += 1
+            else:
+                counts["examCalibrating"] += 1
+        return counts
