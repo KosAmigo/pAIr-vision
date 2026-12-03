@@ -13,13 +13,15 @@
 
 0. 이미지: `docker build --build-arg UV_EXTRAS="--extra real" --build-arg BASE_IMAGE=<CUDA 런타임+Python 3.12> -t pair-vision:gpu .` (**아직 빌드해 보지 못함**). 가중치 5개(`dfine-small-coco/` `owlv2-base-patch16-ensemble/` `hand_landmarker.task` `face_landmarker.task` `pose_landmarker_lite.task`)는 RunPod 네트워크 볼륨에 두고 `VISION_MODELS_DIR` 로 가리킨다. sha256 은 `configs/models.lock` 과 시작할 때 대조된다.
 0-1. 환경 변수: `VISION_DETECTOR=real`, `VISION_MODELS_DIR`, `VISION_API_KEY`, `VISION_CALLBACK_URL`, `VISION_CALLBACK_SECRET`(RunPod 시크릿). 모델 적재에 수십 초 걸리므로 시험 30분 전에 올린다.
-1. 인스턴스 기동, 컨테이너 시작
+1. 인스턴스 기동, 컨테이너 시작 (운영은 콘솔 "켜기", §7-2). 서버 추론 회차의 응시자는 서버가 준비되기 전에는 503 `VISION_SERVER_NOT_READY` 로 입장하지 못하므로 시험 시각 전에 준비됨을 확인한다
 2. `GET /healthz` 200, `GET /readyz` 200 (`modelsLoaded`, `gpu`, `maxSessions`, `rulesVersion` 확인)
 3. 백엔드가 `/readyz` 를 5초마다 호출하는지(연속 3회 실패 시 제외) 확인
 3-1. 실제 모델이면 `/readyz` 의 `modelsLoaded:true`, `gpu`, `rulesVersion` 확인. 모델 폴더 sha256 이 `configs/models.lock` 과 다르면 서버가 시작하지 않는다(로그의 `모델 검증 실패`). 가중치는 이미지에 넣지 않고 `VISION_MODELS_DIR` 볼륨에 둔다.
 4. 시험 직전 리허설: `tools/replay/replay.py` 로 몇 스트림을 흘려 콜백이 백엔드까지 가는지 확인
 
-## 2. 시험 중 감시  — TODO(Grafana 위치 미정)
+## 2. 시험 중 감시
+> 시험 당일 전체 운영(회차 전 점검, 감독 중단·링크 복구, 장애별 조치, 시험 뒤)은 pAIr-docs `설계/실전시험_당일_운영_런북.md` 를 본다. 이 절은 추론 서버 쪽 지표만 적는다.
+- Grafana 는 운영 서버 안에서만 열린다: `ssh -L 3000:127.0.0.1:3000 <사용자>@<서버>` 로 터널을 만든 뒤 `http://localhost:3000`(대시보드 "pAIr 한눈에"). 다만 운영 Prometheus 는 백엔드(`pair-backend`)만 읽으므로 **아래 `pair_vision_*` 지표는 Grafana 에 나오지 않는다**(추론 서버 `/metrics` 를 직접 봐야 한다. 수집 방법은 정해지지 않았다).
 - 지표(`/metrics`): `pair_vision_sessions`, `pair_vision_frames_dropped_total`, `pair_vision_frame_latency_seconds`, `pair_vision_callback_queue_size`, `pair_vision_callback_failures_total`, `pair_vision_gpu_utilization_ratio`
 - 경고 기준(폐기율·지연·GPU)은 M5 실측 뒤 정한다. 콜백 대기 큐가 계속 늘면 백엔드 `/internal/vision/events` 장애를 의심한다.
 - 장애 시: 컨테이너 재시작 → 백엔드가 활성 세션에 `start(recalibrate:true)` 를 다시 호출한다(계약 §3-6). 재시작한 동안은 백엔드가 감독 중단으로 기록한다.
@@ -32,6 +34,7 @@
 ## 4. 시험 뒤
 - [ ] 로그에 사진·키·서명이 없는지 샘플 점검 (접근 로그는 꺼져 있어야 함)
 - [ ] 폐기율·지연·오탐 기록을 §12 측정 표에 옮김
+- [ ] 감독 사진 보관: 서버 추론 회차는 종료 뒤 이벤트 구간 사진 3일(삭제 예정 1일 전부터 3일씩 최대 2번 연장), 상시 저장분(웹캠·휴대폰 전체)은 3일이고 연장이 없다. 판단·분쟁에 쓸 사진은 삭제 예정 전에 콘솔에서 연장한다
 
 ## 5. 실제 모델 로컬 실행 (이 PC, CPU)
 - README 의 "실제 모델로 실행" 절 순서대로: 콜백 수신기(`tools/replay/sink.py`) → `VISION_DETECTOR=real` 서버 → `tools/replay/replay.py --photos <폴더>`.
@@ -137,14 +140,14 @@ RunPod PyTorch 템플릿 Pod 의 JupyterLab 에 총괄 노트북을 복사해 �
 3. **배포 백엔드 시크릿**(`APP_SECRET_YML`): 아래를 넣고 재배포한다. 값은 git·로그·브라우저에 남기지 않는다.
    - `PAIR_VISION_RUNPOD_API_KEY`: RunPod API 키(RunPod Settings → API Keys).
    - `PAIR_VISION_INFERENCE_REGISTRATION: true`: Pod 가 켜지면 자기 주소를 백엔드에 자동 등록(§6-7 "주소 자동 등록"). `PAIR_VISION_INFERENCE_URL` 은 비워 둔다.
-   - `PAIR_VISION_INFERENCE_KEY`, `PAIR_VISION_EVENT_HMAC_SECRET`: 위 1번 Secrets 와 같은 값. `PAIR_SERVER_VISION_ENABLED` 와 대상 회차 `server_vision` 은 기존대로(§0).
+   - `PAIR_VISION_INFERENCE_KEY`, `PAIR_VISION_EVENT_HMAC_SECRET`: 위 1번 Secrets 와 같은 값. `PAIR_SERVER_VISION_ENABLED` 는 시크릿이 아니라 GitHub `production` 환경 Variables 로 둔다(`APP_SECRET_YML` 에는 넣지 않는다, 배포 워크플로가 서버로 넘긴다). 대상 회차 `server_vision` 은 기존대로(§0).
    - **넣지 않는다(있으면 지운다)**: `PAIR_VISION_RUNPOD_GLOBAL_VOLUME_ID`(볼륨을 붙이면 데이터센터에 묶인다), `PAIR_VISION_RUNPOD_REGISTRY_AUTH_ID`(이미지가 공개라 넣으면 오히려 `unauthorized` 가 난다), `PAIR_VISION_RUNPOD_IMAGE`(기본 이미지를 덮어쓴다).
-4. **GPU 순서(선택)**: GitHub `production` 환경의 Variables 에 `PAIR_VISION_RUNPOD_GPU_IDS` 를 따옴표 없이 한 줄로 둔다. 앞에서부터 시도하고 재고가 없으면 다음으로 간다. 기본값은 싼 순서 `NVIDIA RTX A4000,NVIDIA RTX 4000 Ada Generation,NVIDIA RTX A4500,NVIDIA RTX A5000`. 재고 없음 오류가 잦으면 비싼 GPU 를 뒤에 더한다. 배포 워크플로가 Variables 에서 서버로 넘기는 값은 이것 하나뿐이다.
+4. **GPU 순서(선택)**: GitHub `production` 환경의 Variables 에 `PAIR_VISION_RUNPOD_GPU_IDS` 를 따옴표 없이 한 줄로 둔다. 앞에서부터 시도하고 재고가 없으면 다음으로 간다. 기본값은 싼 순서 `NVIDIA RTX A4000,NVIDIA RTX 4000 Ada Generation,NVIDIA RTX A4500,NVIDIA RTX A5000`. 재고 없음 오류가 잦으면 비싼 GPU 를 뒤에 더한다. 배포 워크플로가 Variables 에서 서버로 넘기는 값은 `PAIR_VISION_RUNPOD_GPU_IDS` 와 `PAIR_SERVER_VISION_ENABLED`(서버 추론 사용 여부) 두 개뿐이다.
 5. **Pod 에 들어가는 값**(백엔드가 자동으로 넣는다. 사람이 입력하지 않는다): 기본 이미지 `ghcr.io/kosamigo/pair-vision:gpu`, 포트 8000, 환경 변수 `VISION_API_KEY`=`{{ RUNPOD_SECRET_vision_api_key }}`, `VISION_CALLBACK_SECRET`=`{{ RUNPOD_SECRET_vision_callback_secret }}`, `VISION_CALLBACK_URL`=`https://kosamigo.duckdns.org/internal/vision/events`. 시작 명령은 보내지 않는다(이미지 기본 `CMD`). 볼륨·`VISION_VOLUME` 도 보내지 않는다.
 
 
 ### 7-2. 시험 날 순서
-1. 시험 **약 15분 전**까지(처음 쓰는 날은 30분 전) 관리자(ADMIN) 계정으로 사이트 콘솔에 로그인해 추론 서버 화면으로 간다. [구현 세션 결과로 확인 필요: 화면 위치·메뉴 이름] (매니저는 볼 수 없다.)
+1. 시험 **약 15분 전**까지(처음 쓰는 날은 30분 전) 관리자(ADMIN) 계정으로 사이트 콘솔에 로그인해 추론 서버 화면(`/console/vision-server`)으로 간다. 관리자 전용이다(매니저·감독관은 볼 수 없다). 서버 추론 회차를 만들면 "서버 켜기 요청"이 자동으로 쌓이고, 서버가 준비됨이 되면 회차 생성자에게 준비 메일과 앱 안 알림이 간다. **준비되지 않으면 서버 추론 회차의 응시자는 동의·입장·시작에서 503 `VISION_SERVER_NOT_READY` 로 막힌다**(이미 시작한 응시자의 재입장은 막지 않는다).
 2. 상태가 **꺼짐**인지 보고 **켜기**를 누른다. 상태가 **켜는 중**으로 바뀐다. **약 3분**이면 준비됨이 뜬다(2026-12-01 실측: 이미지 약 4.6GB 받기 + 모델 GPU 적재). 설치 단계가 없어 시험 전날 미리 켜 둘 필요는 없지만, **처음 쓰는 날은 전날 한 번 켜서 끝까지 확인하고 끈다.** 서버에 따라 이미지 받는 속도가 달라 더 걸릴 수 있다.
 3. **준비됨 확인**: 상태가 준비됨이고 GPU 이름이 보인다. 준비됨 = `/readyz` 의 `modelsLoaded`·`gpu` 가 true 이고 Pod 가 백엔드에 주소 등록까지 끝낸 상태다. 안 되면 §7-3.
 4. 시험을 진행한다. 화면에서 켜진 시간·지금까지 요금·시험 중 응시자 수를 볼 수 있다(§2 감시는 그대로).
