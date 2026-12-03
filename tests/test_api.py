@@ -109,3 +109,13 @@ def test_end_unknown_key_is_200_and_frees_slot(client, auth):
 def test_metrics_exposes_prometheus_text(client, auth):
     text = client.get("/metrics", headers=auth).text
     assert "pair_vision_sessions" in text and "pair_vision_callback_queue_size" in text
+
+
+def test_start_exam_on_check_session_switches_mode_and_readyz_shows_it(client, auth):
+    key = new_key()
+    start(client, auth, key, mode="check")
+    assert client.get("/readyz", headers=auth).json()["sessionStates"] == {
+        "check": 1, "examCalibrating": 0, "examCalibrated": 0}
+    assert start(client, auth, key, mode="exam").json()["resumed"] is True
+    assert client.app.state.core.registry.get(key).mode == "exam"
+    assert client.get("/readyz", headers=auth).json()["sessionStates"]["examCalibrating"] == 1

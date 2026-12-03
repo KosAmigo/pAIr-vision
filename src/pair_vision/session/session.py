@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -20,6 +22,8 @@ from pair_vision.rules.webcam import (
     webcam_extras,
 )
 
+log = logging.getLogger("pair_vision.session")
+
 IDLE_AFTER_S = 5.0  # 계약: idle = 최근 5초 프레임 없음
 FPS_WINDOW_S = 10.0
 
@@ -33,6 +37,7 @@ class SessionOutput:
 class Session:
     def __init__(self, key: str, mode: str, started_at_ms: int | None, profile: Profile) -> None:
         self.key = key
+        self.tag = hashlib.sha256(key.encode()).hexdigest()[:8]  # 로그용 식별자(키 원문은 남기지 않는다)
         self.mode = mode
         self.started_at_ms = started_at_ms
         self.profile = profile
@@ -65,6 +70,7 @@ class Session:
         self.checker.reset()
 
     def switch_to_exam(self, started_at_ms: int | None) -> None:
+        log.info("세션 %s 모드 전환 %s -> exam, 보정 다시 시작", self.tag, self.mode)
         self.mode = "exam"
         if started_at_ms is not None:
             self.started_at_ms = started_at_ms
@@ -105,19 +111,27 @@ class Session:
         recv_ms = det.recv_ms
         if self._calib_start_ms is None:
             self._calib_start_ms = recv_ms
+            log.info("세션 %s 보정 시작 (%dms 동안 정면 얼굴 수집)", self.tag, self.profile.calibration_ms)
         if det.webcam is not None:
             self._calib_samples.append(det.webcam)
         if recv_ms - self._calib_start_ms < self.profile.calibration_ms:
             return
         if det.webcam is None:  # 특징값이 없는 프레임(웹캠 모델 미적재)이면 보정할 수 없다
+            log.info("세션 %s 보정 재시도: 웹캠 특징값 없음(모델 미적재/분석 실패)", self.tag)
             self._calib_start_ms, self._calib_samples = None, []
             return
+        collected = len(self._calib_samples)
         baseline = build_baseline(self._calib_samples, min_samples=self.profile.webcam.calibration_min_samples)
         if baseline is None:
+            log.info(
+                "세션 %s 보정 재시도: 정면 얼굴 부족 (수집 %d장, 최소 %d장)",
+                self.tag, collected, self.profile.webcam.calibration_min_samples,
+            )
             self._calib_start_ms, self._calib_samples = None, []
             return
         self._baseline = baseline
         self.calibration = "done"
+        log.info("세션 %s 보정 완료 (표본 %d장)", self.tag, collected)
         self._calib_samples = []
 
     def _on_phone(self, det: Detection) -> SessionOutput:
