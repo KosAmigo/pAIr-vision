@@ -1,7 +1,7 @@
-# main 푸시(또는 수동 실행) 때 GPU 이미지를 빌드해 GHCR 비공개 저장소에 올린다.
+# main 푸시(또는 수동 실행) 때 GPU 이미지를 빌드해 GHCR 에 올린다.
 #   ghcr.io/kosamigo/pair-vision:gpu  (RunPod Pod 가 쓰는 태그)
 #   ghcr.io/kosamigo/pair-vision:<커밋 sha 앞 12자리>  (되돌리기·추적용)
-# 이미지에는 서버 코드와 모델 가중치가 들어간다. 패키지(이미지) 공개 범위는 GitHub 에서 처음 올라간 뒤 "Private" 인지 확인한다(운영 절차는 ops/runbook.md).
+# 이미지에는 서버 코드와 모델 가중치가 들어간다. 콘솔로 켜는 Pod 가 인증 없이 받도록 패키지는 Public 이다(준비 절차는 README.md "RunPod 준비", 시험 당일 절차는 pAIr-docs 설계/실전시험_당일_운영_런북.md).
 name: build-gpu-image
 
 on:
