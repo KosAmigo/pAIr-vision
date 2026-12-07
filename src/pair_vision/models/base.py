@@ -114,7 +114,7 @@ class Detection:
     hands: tuple[HandDet, ...] = ()
     desk_visible: bool = True
     # 키보드·마우스 외에 이번 프레임에서 기준값을 넘긴 물체(note·tablet·smartwatch·phone).
-    # OWLv2 물체는 그 프레임에서 OWLv2 를 돌렸을 때만 들어 있다(몇 초 주기).
+    # 태블릿·스마트워치·휴대폰(D-FINE Objects365)은 그 프레임에서 그 모델을 돌렸을 때만 들어 있다(몇 초 주기).
     objects: tuple[ObjectDet, ...] = ()
     # 중복 병합 뒤 검출된 손 전체 수(hands 는 점수 상위 2개만 담는다). None 이면 len(hands).
     hand_count: int | None = None
@@ -142,7 +142,7 @@ class Detector(ABC):
         return await asyncio.to_thread(self.run, frames)
 
     def forget(self, key: str) -> None:  # noqa: B027 - 세션이 끝났을 때 세션별 상태를 비운다
-        """세션 종료 알림. 세션별 상태(예: OWLv2 주기)를 가진 구현이 비운다."""
+        """세션 종료 알림. 세션별 상태(예: 모델 주기)를 가진 구현이 비운다."""
 
     @abstractmethod
     def run(self, frames: Sequence[Frame]) -> list[Detection]:

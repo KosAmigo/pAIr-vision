@@ -1,5 +1,5 @@
 # 기본은 CPU 이미지(가짜 모델, 의존성 최소).
-# 실제 모델 이미지(D-FINE-s + OWLv2 + MediaPipe): UV_EXTRAS=--extra real. 가중치는 이미지에 넣지 않는다(볼륨 /models).
+# 실제 모델 이미지(D-FINE-s COCO·Objects365 + RTMW/MediaPipe): UV_EXTRAS=--extra real. 가중치는 이미지에 넣지 않는다(볼륨 /models).
 #   docker build --build-arg UV_EXTRAS="--extra real" -t pair-vision:real .
 # GPU(RunPod): 위에 BASE_IMAGE=<CUDA 런타임 + Python 3.12 이미지> 를 더 준다(Linux 용 PyPI torch 는 CUDA 빌드가 들어 있다).
 #   실행: docker run --gpus all -e VISION_DETECTOR=real -e VISION_MODELS_DIR=/models -v <모델 폴더>:/models:ro ...

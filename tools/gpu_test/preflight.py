@@ -1,6 +1,6 @@
 """GPU 합격 시험 앞의 짧은 점검(1~2분): 모델을 직접 올려
-1) fp16 과 fp32 결과 비교(D-FINE·OWLv2 점수 차이, 검출 라벨 일치) - fp16 정확도 하락 여부
-2) 단계별 묶음 속도 곡선(D-FINE·OWLv2·RTMW 를 1·4·8·16장 등으로 묶을 때 장당 ms) - 용량 추정의 가장 큰 미지수
+1) fp16 과 fp32 결과 비교(D-FINE COCO·Objects365 점수 차이, 검출 라벨 일치) - fp16 정확도 하락 여부
+2) 단계별 묶음 속도 곡선(D-FINE 두 판·RTMW 를 1·4·8·16장 등으로 묶을 때 장당 ms) - 용량 추정의 가장 큰 미지수
 3) GPU·CUDA·ONNX Runtime provider 확인
 을 표로 낸다. GPU 가 없으면 CPU 로 흐름만 확인한다(속도 값은 의미 없음). 서버를 띄우기 전에 돈다(GPU 메모리를 나눠 쓰지 않게).
 
@@ -34,9 +34,7 @@ def load(models_dir: str, fp16: bool, simulate_cpu_fp16: bool = False):
     det = RealBatchBackend(models_dir, replace(rules, fp16=fp16), verify=False, warmup=False, device_preprocess=force)
     det.load()
     if fp16 and simulate_cpu_fp16 and det._device == "cpu":  # 흐름 확인용: CPU 에서 반정밀도 경로를 억지로 탄다(느림)
-        det._dfine_amp, det._amp_device = True, "cpu"
-        det._owl_half, det._dtype = True, det._torch.float16
-        det._owl.half()
+        det._dfine_amp, det._obj365_amp, det._amp_device = True, True, "cpu"
     return det
 
 
@@ -55,19 +53,11 @@ def detections(det, rgb, which: str, threshold: float = 0.3) -> list[tuple[int, 
     """모델 최종 검출(모든 클래스·질의, 점수 >= threshold): (클래스, 점수, 상자). DETR 류는 질의 순서가 정밀도에 따라
     바뀌므로(상위 k 선택) 질의끼리가 아니라 최종 검출끼리 비교한다."""
     size = [(rgb.shape[0], rgb.shape[1])]
-    torch = det._torch
-    if which == "dfine":
-        out = det._dfine_forward([det.coco_pixels(rgb, det._device)])
-        out.logits, out.pred_boxes = out.logits.float(), out.pred_boxes.float()
-        res = det._dfine_proc.post_process_object_detection(out, threshold=threshold, target_sizes=size)[0]
-    else:
-        with torch.inference_mode():
-            out = det._owl(input_ids=det._owl_ids, attention_mask=det._owl_mask,
-                           pixel_values=det._stack([det.owl_pixels(rgb, det._device)], det._dtype))
-        out.logits, out.pred_boxes = out.logits.float(), out.pred_boxes.float()
-        side = max(size[0])
-        post = getattr(det._owl_proc, "post_process_grounded_object_detection", None) or det._owl_proc.post_process_object_detection
-        res = post(out, threshold=threshold, target_sizes=[(side, side)])[0]
+    model, proc, amp = ((det._dfine, det._dfine_proc, det._dfine_amp) if which == "dfine"
+                        else (det._obj365, det._obj365_proc, det._obj365_amp))
+    out = det._dfine_forward([det.coco_pixels(rgb, det._device)], model, amp)
+    out.logits, out.pred_boxes = out.logits.float(), out.pred_boxes.float()
+    res = proc.post_process_object_detection(out, threshold=threshold, target_sizes=size)[0]
     return [(int(lb), float(sc), bx.tolist()) for sc, lb, bx in zip(res["scores"], res["labels"], res["boxes"], strict=True)]
 
 
@@ -142,10 +132,10 @@ def main() -> int:
 
     # 1) fp16 vs fp32 (모델별 최종 검출 비교) -> 결과가 다른 모델은 fp32 로 두라고 알린다(fp16_skip)
     fp16_skip: list[str] = []
-    if fast.precision != {"dfine": "fp32", "owlv2": "fp32"}:
+    if fast.precision != {"dfine": "fp32", "obj365": "fp32"}:
         ref = load(args.models_dir, fp16=False)
         per: dict = {}
-        for which, name in (("dfine", "dfine"), ("owl", "owlv2")):
+        for which, name in (("dfine", "dfine"), ("obj365", "obj365")):
             un, worst, n = 0, 0.0, 0
             for rgb in phone[:6]:
                 a = detections(fast, rgb, which)
@@ -173,7 +163,7 @@ def main() -> int:
     rep = 1 if args.quick else 5
     plan = {
         "dfine": ((1, 2) if args.quick else (1, 4, 8, 16)),
-        "owlv2": ((1, 2) if args.quick else (1, 2, 4)),
+        "obj365": ((1, 2) if args.quick else (1, 4, 8, 16)),
         "rtmw": ((1, 2) if args.quick else (1, 8, 16, 32)),
     }
     curve: dict = {}
@@ -181,9 +171,9 @@ def main() -> int:
     for n in plan["dfine"]:
         curve.setdefault("dfine", {})[n] = timed(
             fast, lambda n=n: fast.coco_batch([fast.coco_pixels(rgb, fast._device) for _ in range(n)], sizes * n), rep) / n
-    for n in plan["owlv2"]:
-        curve.setdefault("owlv2", {})[n] = timed(
-            fast, lambda n=n: fast.owl_batch([fast.owl_pixels(rgb, fast._device) for _ in range(n)], sizes * n), rep) / n
+    for n in plan["obj365"]:
+        curve.setdefault("obj365", {})[n] = timed(
+            fast, lambda n=n: fast.obj365_batch([fast.coco_pixels(rgb, fast._device) for _ in range(n)], sizes * n), rep) / n
     for n in plan["rtmw"]:
         curve.setdefault("rtmw", {})[n] = timed(fast, lambda n=n: fast._rtmw.pose_batch([crop] * n), rep) / n
     curve["person"] = {1: timed(fast, lambda: fast._rtmw.person_boxes(wbgr), rep)}

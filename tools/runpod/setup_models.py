@@ -1,7 +1,7 @@
 """모델 5개를 models 폴더에 내려받고 configs/models.lock 의 sha256 으로 검증한다. 몇 번 실행해도 안전하다(이미 맞으면 건너뜀).
 
   python tools/runpod/setup_models.py [--models-dir models]
-Hugging Face(D-FINE-s, OWLv2)와 Google 저장소(MediaPipe .task 3개)에서 받는다. 받을 파일 목록과 sha256 은 lock 이 정한다.
+Hugging Face(D-FINE-s COCO·Objects365)와 Google 저장소(MediaPipe .task 3개)에서 받는다. 받을 파일 목록과 sha256 은 lock 이 정한다.
 검증이 실패하면 종료 코드 1 (모델 파일이 바뀐 것이므로 이유를 확인한 뒤 lock 을 갱신한다).
 """
 

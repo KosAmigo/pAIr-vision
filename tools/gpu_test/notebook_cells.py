@@ -269,7 +269,7 @@ loaded = [l for l in LOG.read_text(errors="replace").splitlines()
           if any(w in l for w in ("모델 적재 완료", "묶음 추론 엔진", "예열", "전처리 전부"))]
 print("\n".join(loaded))
 if not READY["gpu"] and not ALLOW_CPU:
-    fail("/readyz 가 gpu:false 입니다(D-FINE·OWLv2 또는 RTMW 가 CPU 로 돎). 위 '모델 적재 완료' 줄과 4번 예비 점검 결과를 보내 주세요.")
+    fail("/readyz 가 gpu:false 입니다(D-FINE 또는 RTMW 가 CPU 로 돎). 위 '모델 적재 완료' 줄과 4번 예비 점검 결과를 보내 주세요.")
 '''),
         ("markdown", "## 6. 짧은 부하 확인 (2명 x 1분) - 본 시험 전에 콜백·서명·지표가 정상인지"),
         ("code", r'''

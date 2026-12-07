@@ -16,7 +16,7 @@ PHOTOS = Path(os.environ["VISION_TEST_PHOTOS"]) if os.environ.get("VISION_TEST_P
 
 
 def _weights_ready() -> bool:
-    needed = ("dfine-small-coco", "owlv2-base-patch16-ensemble", "rtmw/yolox_tiny.onnx", "rtmw/rtmw-dw-l-m_256x192.onnx")
+    needed = ("dfine-small-coco", "dfine-small-obj365", "rtmw/yolox_tiny.onnx", "rtmw/rtmw-dw-l-m_256x192.onnx")
     if not all((MODELS_DIR / n).exists() for n in needed):
         return False
     try:
@@ -64,17 +64,17 @@ def test_phone_photo_gives_keyboard_mouse_and_at_most_two_rule_hands(detector):
         assert all(0 <= h.x <= 1 and 0 <= h.y <= 1 for h in det.hands)
 
 
-def test_owl_runs_only_on_interval_and_forget_resets(detector):
+def test_obj365_runs_only_on_interval_and_forget_resets(detector):
     from pair_vision.models.base import Frame
 
     jpeg = jpeg_of("1.png")
-    labels = lambda t: {o.label for o in detector.run([Frame("OWL", "phone", t, t, jpeg)])[0].objects}  # noqa: E731
+    labels = lambda t: {o.label for o in detector.run([Frame("O365", "phone", t, t, jpeg)])[0].objects}  # noqa: E731
     first = labels(0)
-    assert "tablet" in first or "smartwatch" in first or "phone" in first  # 첫 프레임은 OWLv2 실행
-    assert not (labels(1000) & {"tablet", "smartwatch", "phone"})  # 10초 안: 실행 안 함
-    assert labels(10000) & {"tablet", "smartwatch", "phone"}
-    detector.forget("OWL")
-    assert labels(10100) & {"tablet", "smartwatch", "phone"}
+    assert "tablet" in first or "smartwatch" in first or "phone" in first  # 첫 프레임은 Objects365 실행
+    assert not (labels(1000) & {"tablet", "smartwatch", "phone"})  # 3초 안: 실행 안 함
+    assert labels(3000) & {"tablet", "smartwatch", "phone"}
+    detector.forget("O365")
+    assert labels(3100) & {"tablet", "smartwatch", "phone"}
 
 
 def test_webcam_channel_gives_face_features(detector):
@@ -115,7 +115,7 @@ def test_session_makes_tablet_and_smartwatch_events_from_real_photo(detector, ru
     jpeg = jpeg_of("1.png")  # 1번 사진: 태블릿·스마트워치가 보인다
     session = Session("K", "exam", 0, rules.profile("default"))
     types = []
-    for t in range(0, 32000, 1000):  # 스마트워치 30초 연속(OWLv2 10초 주기 4번)
+    for t in range(0, 17000, 1000):  # 스마트워치 15초 연속(Objects365 3초 주기 6번)
         det = detector.run([Frame("S", "phone", t, t, jpeg)])[0]
         types += [e.type for e in session.on_detection(det).events if not e.final]
     assert "TABLET" in types and "SMARTWATCH" in types

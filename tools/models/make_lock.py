@@ -15,17 +15,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from pair_vision.models.lock import build_lock_entry  # noqa: E402
 
-# 확정 모델(2026-11-26). 라이선스는 HF 모델 카드 기준(docs/model-candidates.md). 제외 모델은 넣지 않는다.
+# 확정 모델(2026-11-26, 2026-12-03 OWLv2 -> D-FINE-s Objects365). 라이선스는 HF 모델 카드 기준(docs/model-candidates.md). 제외 모델은 넣지 않는다.
 MODELS = [
     {
-        "name": "dfine-s", "role": "키보드·마우스·노트(COCO book), 휴대폰 프레임마다",
+        "name": "dfine-s", "role": "키보드·마우스·노트(COCO book), 세션마다 몇 초 주기",
         "repo": "ustc-community/dfine-small-coco", "license": "Apache-2.0",
         "directory": "dfine-small-coco",
     },
     {
-        "name": "owlv2", "role": "태블릿·스마트워치·다른 휴대폰, 세션마다 몇 초 주기",
-        "repo": "google/owlv2-base-patch16-ensemble", "license": "Apache-2.0",
-        "directory": "owlv2-base-patch16-ensemble",
+        "name": "dfine-s-obj365", "role": "태블릿·스마트워치(Watch)·다른 휴대폰(Cell Phone), 세션마다 몇 초 주기",
+        "repo": "ustc-community/dfine-small-obj365", "license": "Apache-2.0",
+        "directory": "dfine-small-obj365",
     },
     {
         "name": "rtmw-yolox-tiny", "role": "웹캠 사람 검출(RTMW 앞단)",

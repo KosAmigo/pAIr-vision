@@ -69,7 +69,7 @@ class CheckEvaluator:
             "leftHand": left,
             "rightHand": right,
             "desk": det.desk_visible,
-            # true = 스마트워치가 보이지 않음. OWLv2 는 몇 초 주기로만 돌아 스마트워치 결과가 없는 프레임이 많으므로 마지막으로 본 뒤 일정 시간 "있음"으로 유지한다
+            # true = 스마트워치가 보이지 않음. Objects365 D-FINE 은 몇 초 주기로만 돌아 스마트워치 결과가 없는 프레임이 많으므로 마지막으로 본 뒤 일정 시간 "있음"으로 유지한다
             "noSmartwatch": not self._watch_recent(det),
         }
         hints: list[str] = []
