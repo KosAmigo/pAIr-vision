@@ -23,7 +23,8 @@
 |---|---|---|---|---|
 | `rtdetr-r18` | huggingface.co/PekingU/rtdetr_r18vd_coco_o365 | model.safetensors 80.9MB (+설정 파일) | Apache-2.0 (HF 카드) | 가장 작은 RT-DETR |
 | `rtdetr-r50` | huggingface.co/PekingU/rtdetr_r50vd | model.safetensors 172.2MB | Apache-2.0 (HF 카드) | 정확도 기준선 |
-| `dfine-s` | huggingface.co/ustc-community/dfine-small-coco | model.safetensors 41.5MB | Apache-2.0 (HF 카드) | 가장 작음 |
+| `dfine-s` | huggingface.co/ustc-community/dfine-small-coco | model.safetensors 41.5MB | Apache-2.0 (HF 카드) | 가장 작음. **확정**(키보드·마우스·노트) |
+| `dfine-s-obj365` | huggingface.co/ustc-community/dfine-small-obj365 | model.safetensors 43.0MB | Apache-2.0 (HF 카드) | Objects365 365종(`Tablet`·`Watch`·`Cell Phone`·`earphone`·`Head Phone` 포함). **2026-12-03 확정**(태블릿·스마트워치·다른 휴대폰, OWLv2 대신) |
 | DETR-R50 | huggingface.co/facebook/detr-resnet-50 | model.safetensors 166.6MB | Apache-2.0 (HF 카드) | 느린 편, 참고용(도구 미등록) |
 | YOLOX-s/m ONNX | github.com/Megvii-BaseDetection/YOLOX 릴리스 0.1.1rc0 | yolox_s.onnx 35.9MB / yolox_m.onnx 101.3MB | 코드 Apache-2.0 (GitHub 메타). **가중치 조건 미확인**(README에 라이선스 문구 없음) | 도구 미등록(ONNX 어댑터 필요) |
 | RF-DETR | github.com/roboflow/rf-detr | 미확인 | 코드 Apache-2.0 (GitHub 메타). 일부 크기·가중치 별도 조건 가능성 **미확인** | 도구 미등록 |
@@ -34,7 +35,7 @@
 
 | 이름 | 출처 | 받을 파일 / 크기 | 라이선스 |
 |---|---|---|---|
-| `owlv2` | huggingface.co/google/owlv2-base-patch16-ensemble | model.safetensors 619.9MB | Apache-2.0 (HF 카드) |
+| `owlv2` | huggingface.co/google/owlv2-base-patch16-ensemble | model.safetensors 619.9MB | Apache-2.0 (HF 카드). 2026-11-26 확정 → **2026-12-03 서버에서 뺌**(D-FINE-s Objects365 로 교체, 측정 도구에는 남김) |
 | `gdino-t` | huggingface.co/IDEA-Research/grounding-dino-tiny | model.safetensors 689.4MB | Apache-2.0 (HF 카드) |
 | (선택) grounding-dino-base | huggingface.co/IDEA-Research/grounding-dino-base | 933.4MB | Apache-2.0 (HF 카드) |
 | YOLO-World | 위 표 | — | GPL-3.0 (제외 권장) |

@@ -323,7 +323,7 @@ def print_report(rep: dict) -> None:
     print("\n| 단계 | 프레임 | 프레임당 ms | 점유(초/초) | 묶음 수 | 평균 묶음 |\n|---|---|---|---|---|---|")
     for st, v in sorted(rep["stages"].items(), key=lambda kv: -kv[1]["busy"]):
         print(f"| {st} | {v['frames']} | {v['ms_per_frame']} | {v['busy']} | {v['batches']} | {v['avg_batch']} |")
-    gpu_busy = sum(v["busy"] for k, v in rep["stages"].items() if k in ("dfine", "owlv2", "rtmw", "person"))
+    gpu_busy = sum(v["busy"] for k, v in rep["stages"].items() if k in ("dfine", "obj365", "rtmw", "person"))
     print(f"(GPU 단계 점유 합 {gpu_busy:.2f}: 1.0 에 가까우면 엔진 스레드(GPU)가 꽉 찬 것. prepare·decode 는 CPU 전처리 스레드)")
 
 

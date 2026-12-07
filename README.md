@@ -3,7 +3,7 @@
 pAIr 온라인 시험 서비스의 **서버 추론 감독용 추론 서버**(RunPod GPU 에서 돌릴 예정). 백엔드(`pAIr-back`)가 보낸 웹캠·휴대폰 사진을 최신 한 장씩 분석해, 규칙에 걸린 이상 상태를 서명된 HTTP 콜백으로 백엔드에 알린다.
 
 - 계약: pAIr-docs `설계/서버_추론_감독_설계.md` §3·§6·§9 (사본 `contract.md`). **계약을 바꾸려면 문서 담당 세션을 통해 고친다.**
-- 이 저장소의 현재 범위: 계약 뼈대 + 가짜 모델 + **실제 모델 연결(마일스톤 A: 휴대폰 채널, B: 웹캠 채널)**. 기본은 가짜 모델(`VISION_DETECTOR=fake`)이고, `VISION_DETECTOR=real` 이면 D-FINE-s + OWLv2 + MediaPipe Hands(2026-11-26 확정, 그림자 모드 후 재확정)를 쓴다.
+- 이 저장소의 현재 범위: 계약 뼈대 + 가짜 모델 + **실제 모델 연결(마일스톤 A: 휴대폰 채널, B: 웹캠 채널)**. 기본은 가짜 모델(`VISION_DETECTOR=fake`)이고, `VISION_DETECTOR=real` 이면 D-FINE-s COCO + D-FINE-s Objects365 + RTMW(손·얼굴·몸)를 쓴다(2026-11-26 확정, 2026-12-03 OWLv2 → D-FINE-s Objects365. 그림자 모드 후 재확정).
 - 추론 서버는 S3·DB 에 접근하지 않고, 사진을 디스크에 쓰지 않으며, 사진·키·서명을 로그에 남기지 않는다(접근 로그도 꺼 둠: 경로에 `visionKey` 가 있다).
 
 ## 구현된 것
@@ -17,7 +17,7 @@ pAIr 온라인 시험 서비스의 **서버 추론 감독용 추론 서버**(Run
 | 규칙 엔진 | `HANDS_OUT` 7초 / `HAND_OUT_ONE` 10초 / 끊김 허용 3초 / 쿨다운 10초 / 전환 시 합산 없음 / 웹캠 보정 3초. 값은 `configs/rules.default.yaml`, 이벤트에 `rulesVersion` 기록 |
 | 가짜 모델 | `FakeDetector`: 환경 변수 시나리오 또는 프레임 안 `FAKE:<STATE>` 표식으로 손·키보드 위치를 내놓음 |
 
-| 실제 모델 | `RealDetector`: D-FINE-s(키보드·마우스·노트=COCO `book`, 프레임마다) · OWLv2(태블릿·스마트워치·다른 휴대폰, 세션마다 `owl_interval_ms` 주기) · MediaPipe Hands(최대 4개 검출 → 가까운 중복 합침 → 점수 상위 2개만 손 규칙에 사용) |
+| 실제 모델 | `RealDetector`: D-FINE-s COCO(키보드·마우스·노트=COCO `book`, 세션마다 `dfine_interval_ms` 주기) · D-FINE-s Objects365(태블릿=`Tablet`·스마트워치=`Watch`·다른 휴대폰=`Cell Phone`, 세션마다 `obj365_interval_ms` 주기, 입력 텐서는 COCO 판과 같이 씀) · MediaPipe Hands(최대 4개 검출 → 가까운 중복 합침 → 점수 상위 2개만 손 규칙에 사용) |
 | 물체 규칙 | `TABLET`·`NOTE`·`SMARTWATCH` 는 **`source=PHONE_CAM` 으로만** 만든다. 손 3개 이상은 `MANY_HANDS` 로 **그림자 모드**(콜백 없음, `pair_vision_shadow_events_total` 지표와 로그만 - 계약에 없는 유형이라) |
 
 | 웹캠 규칙 | 프론트 `pcRules.ts` 포팅: `NO_FACE` `MULTI_FACE` `HEAD_TURN` `HEAD_DOWN` `TORSO_SHIFT` `TORSO_TURN` (`source=PC_CAM`). **`GAZE_AWAY`(시선)는 2026-11-26 사용자 결정으로 기본 꺼짐**(`webcam.rules.gaze_away.enabled`, 아래 시선 측정 참고). MediaPipe 얼굴 랜드마커(최대 3얼굴·블렌드셰이프·변환 행렬)+포즈 랜드마커 lite 로 특징값을 만들고, 보정(3초) 중앙값 대비 차이로 판정한다. 임계값은 프론트 `PC_THRESHOLDS` 와 같고 `rules.default.yaml` 의 `webcam:` 에서 바꾼다 |
@@ -62,7 +62,7 @@ docker compose logs sink      # 서명이 검증된 HANDS_OUT 이벤트
 
 ### 실제 모델로 실행 (이 PC, CPU)
 
-가중치는 git 에 없다. `models/` 폴더(또는 `VISION_MODELS_DIR`)에 `dfine-small-coco/`, `owlv2-base-patch16-ensemble/`, `hand_landmarker.task`, `face_landmarker.task`, `pose_landmarker_lite.task` 가 있어야 하고(pip `mediapipe` 에는 모델 파일이 들어 있지 않다. 얼굴·포즈는 프론트 `visionAssets.ts` 와 같은 Google 저장소 주소에서 받는다)(출처·sha256·라이선스는 `configs/models.lock`), 선택 의존성이 필요하다.
+가중치는 git 에 없다. `models/` 폴더(또는 `VISION_MODELS_DIR`)에 `dfine-small-coco/`, `dfine-small-obj365/`, `rtmw/`, `hand_landmarker.task`, `face_landmarker.task`, `pose_landmarker_lite.task` 가 있어야 하고(pip `mediapipe` 에는 모델 파일이 들어 있지 않다. 얼굴·포즈는 프론트 `visionAssets.ts` 와 같은 Google 저장소 주소에서 받는다)(출처·sha256·라이선스는 `configs/models.lock`), 선택 의존성이 필요하다.
 
 ```powershell
 uv pip install --python .venv-bench\Scripts\python.exe fastapi "uvicorn[standard]" websockets httpx prometheus-client pytest-asyncio   # 서버 의존성(.venv-bench 에 torch·transformers·mediapipe 가 이미 있을 때)
@@ -76,7 +76,7 @@ $env:VISION_RULES_PATH = "configs/rules.local-cpu.yaml"    # CPU 전용(아래 �
 ```
 
 - `/readyz` 의 `modelsLoaded` 가 true 가 되면 준비된 것이다. 가중치가 없거나 sha256 이 다르면 서버가 시작하지 않는다(`VISION_VERIFY_MODELS=0` 으로 검증만 끌 수 있다).
-- **CPU 주의**: 이 PC 에서 OWLv2 한 번이 약 3초라 `rules.default.yaml`(OWLv2 5초 주기)로 돌리면 프레임 간격이 손 규칙의 끊김 허용(3초)을 넘어 손 이벤트가 안 난다. 로컬 CPU 시험은 OWLv2 주기를 30초로 늘린 `configs/rules.local-cpu.yaml` 을 쓴다(운영 값 아님, GPU 에서는 약 0.15초라 해당 없음).
+- **CPU 주의**: 예전 OWLv2 는 이 PC 에서 한 번 약 3~6초라 로컬용 규칙 파일(`configs/rules.local-cpu.yaml`)에서 주기를 30초로 늘렸다. 2026-12-03 부터 쓰는 D-FINE-s Objects365 는 CPU 약 0.3~0.9초라 로컬 파일도 운영 값(3초 주기)과 같다.
 - 통합 시험: `$env:VISION_TEST_PHOTOS = "C:/dev/bench-photos"; .\.venv-bench\Scripts\python.exe -m pytest tests/test_real_models.py`. 가중치·사진이 없으면 자동으로 건너뛴다.
 - 휴대폰 프레임에 불필요한 여백이 있으면 손 검출이 떨어진다(측정에서 확인). 거치대·해상도·구도를 정할 때 반영한다.
 
@@ -96,10 +96,10 @@ $env:VISION_RULES_PATH = "configs/rules.local-cpu.yaml"    # CPU 전용(아래 �
 | `VISION_VERIFY_MODELS` | `1` | 시작할 때 모델 파일 sha256 을 lock 과 대조(`0` 이면 건너뜀) |
 | `VISION_WORKERS` / `VISION_WORKER_THREADS` | `1` / `0` | 모델 프로세스(워커) 수와 워커당 CPU 코어·스레드 수(0=사용 가능 코어/워커 수). 2 이상이면 응시자별로 워커를 고정 배정해 병렬 처리한다. **실측(RTX A5000 Pod): 워커 1개일 때 초당 약 5장에서 막혀 응시자 2명까지만 처리됐다(GPU 3~17%, CPU load 높음).** 워커 병렬화 효과는 Pod 에서 다시 재야 한다 |
 | `VISION_BATCH` | `0` (`tools/runpod/start.sh` 는 `1`) | `1` 이면 **묶음 추론**: 모델을 한 프로세스에 두고 응시자 사이 프레임을 단계별로 묶어 돌린다(아래 절). `VISION_WORKERS` 는 무시 |
-| `VISION_BATCH_MAX` / `VISION_BATCH_WAIT_MS` / `VISION_OWL_MAX_BATCH` | `16` / `15` / `4` | 단계당 최대 묶음, GPU 가 놀 때 첫 프레임 뒤 더 모으는 시간, OWLv2(960px) 묶음 상한 |
+| `VISION_BATCH_MAX` / `VISION_BATCH_WAIT_MS` | `16` / `15` | 단계당 최대 묶음, GPU 가 놀 때 첫 프레임 뒤 더 모으는 시간 (`VISION_OWL_MAX_BATCH` 는 OWLv2 와 함께 없어졌다) |
 | `VISION_PREP_THREADS` | `4` | JPEG 풀기·CPU 전처리 스레드 |
 | `VISION_DEVICE_PREPROCESS` | 비움(자동) | 전부 GPU 전처리(JPEG nvJPEG 풀기·RTMW 자르기·YOLOX 레터박스). 비우면 GPU + `models.fast_preprocess` 일 때 켜짐, `1`/`0` 으로 강제 |
-| `VISION_FP16_SKIP` | 없음 | `models.fp16: true` 여도 fp32 로 둘 모델(`dfine`, `owlv2`). GPU 점검에서 결과가 다를 때 |
+| `VISION_FP16_SKIP` | 없음 | `models.fp16: true` 여도 fp32 로 둘 모델(`dfine`, `obj365`). GPU 점검에서 결과가 다를 때 |
 | `VISION_HOST` `VISION_PORT` `VISION_LOG_LEVEL` | `0.0.0.0` `8000` `INFO` | |
 
 비밀은 환경 변수/RunPod 시크릿으로만 넣는다. `docker-compose.yml` 의 `dev-key` 는 로컬 개발 전용이다.
@@ -116,11 +116,11 @@ $env:VISION_RULES_PATH = "configs/rules.local-cpu.yaml"    # CPU 전용(아래 �
 
 | 항목 | 값 | 이유 |
 |---|---|---|
-| `TABLET` | 20초 연속, 끊김 허용 20초, 쿨다운 30초 | OWLv2 10초 주기(2026-11-27) 샘플 3번 이상(0·10·20초). 끊김 허용은 주기의 2배 이상이어야 한다(설정 검사) |
+| `TABLET` | 12초 연속, 끊김 허용 9초, 쿨다운 30초 | Objects365 3초 주기(2026-12-03) 샘플 5번(0~12초). 끊김 허용은 주기의 2배 이상이어야 한다(설정 검사) - 3배로 둬 검출 한 번 놓쳐도 이어 센다 |
 | `NOTE` (COCO `book`) | 10초 연속, 끊김 허용 3초, 쿨다운 30초 | 프레임마다 검출 |
-| `SMARTWATCH` | 30초 연속, 끊김 허용 20초, 쿨다운 60초 | 손목시계를 찬 응시자에게 자주 걸릴 수 있어 더 길게(10초 주기 샘플 4번, 예전 5초 주기 15초와 같은 표본 수) |
+| `SMARTWATCH` | 15초 연속, 끊김 허용 9초, 쿨다운 60초 | 손목시계를 찬 응시자에게 자주 걸릴 수 있어 태블릿보다 길게(3초 주기 샘플 6번). 입장 점검 `smartwatch_hold_ms` 9초(주기 2배 이상, 설정 검사) |
 | `MANY_HANDS`(손 3개 이상) | 5초 연속, 그림자 모드 | 계약에 유형이 없어 콜백 안 보냄 |
-| 검출 기준값 | 키보드 0.3 · 마우스 0.4 · 노트 0.3 · 태블릿/스마트워치/휴대폰 0.5 · 손 0.5 | 문서 값(마우스 0.4, OWLv2 0.5, 손 0.5), 나머지는 측정 때 쓴 값 |
+| 검출 기준값 | 키보드 0.3 · 마우스 0.4 · 노트 0.3 · 태블릿 0.3 · 스마트워치 0.5 · 휴대폰 0.25 · 손 0.5 | 마우스·손은 문서 값. 태블릿·스마트워치·휴대폰은 2026-12-03 Objects365 실험 점수(태블릿 0.32~0.72, 스마트워치 0.73~0.79/없는 사진 0, 휴대폰 0.24~0.43) 기준 시작값 |
 | 손 중복 합침 거리 | 프레임 비율 0.06 | 임시. 8장 사진에서는 중복이 없었다 |
 
 값을 바꾸면 `version` 도 올린다(이벤트 `rulesVersion` 에 기록된다). 사진 8장은 같은 장면의 변형이라 위 값과 검출 정확도를 **확정하지 못한다**.
@@ -162,6 +162,12 @@ $env:VISION_RULES_PATH = "configs/rules.local-cpu.yaml"    # CPU 전용(아래 �
 - **임시 보정값:** RTMW 6점 모델의 yaw 는 실제보다 2배쯤 크게·흔들려 `yaw_scale: 0.55`(MediaPipe 값과의 비교, **한 사람 10장 기준**). 다른 사람·자세로 재확인이 필요하다. 시선(`GAZE_AWAY`)은 계속 끈다.
 - **GPU:** ONNX Runtime GPU(CUDA) 로 돌려야 효과가 난다. bootstrap.sh 가 GPU 가 있으면 `onnxruntime-gpu` 로 교체한다. **GPU Pod 에서는 아직 실행해 보지 못했다**(이 PC 는 CPU). CUDA 를 못 잡으면 CPU 로 돌고 `/readyz` 의 `gpu` 가 `false` 로 나온다.
 - 속도는 이 PC(CPU)에서 프레임당 약 0.15~0.35초(YOLOX+RTMW)였다. GPU 수치는 Pod 에서 용량 측정으로 확인한다.
+
+### OWLv2 → D-FINE-s Objects365 (2026-12-03)
+- **근거:** `pAIr-docs/기술검증 및 개선/상혁/모델_개선_실험_2026-12-03.md`(합성 책상 사진 8장, 이 PC CPU). Objects365 판이 스마트워치 0.73~0.79·오탐 0 으로 OWLv2(0.60~0.67)보다 낫고, 호출당 약 20배 가볍다(CPU 0.3초 vs 6.1초). 태블릿은 있음 여부는 잡지만 2대째는 못 센다(이벤트는 있음만 봄), 다른 휴대폰 점수는 약하다(이벤트 없음, 기록만). 키보드·마우스·노트는 COCO 판 그대로(Objects365 는 마우스 점수가 낮았다).
+- **바뀐 것:** 모델 `ustc-community/dfine-small-obj365`(Apache-2.0, 약 43MB, `configs/models.lock`) - 620MB OWLv2 를 이미지·볼륨에서 뺐다. 단계 이름 `owlv2` → `obj365`(지표·묶음), 설정 `owl_interval_ms` → `obj365_interval_ms: 3000`(옛 키는 오류로 막는다), `VISION_FP16_SKIP` 의 `owlv2` → `obj365`, `VISION_OWL_MAX_BATCH` 없앰. fp16 은 D-FINE 과 같이 autocast(통째 `.half()` 금지). 규칙 값은 위 "가정한 값", `rulesVersion` `2026-12-03.1`.
+- **확인(이 PC CPU, `.venv-bench`):** 사진 8장을 계약대로 512px·q50 으로 20초씩 흘려 `Session(exam)` 판정 - 스마트워치 이벤트 5/5(1·3·4·5·6번)·오탐 0, 태블릿 이벤트 8/8. 실제 모델 시험(`test_real_models`·`test_batch_real`, `VISION_TEST_PHOTOS`) 통과, `VISION_DETECTOR=real VISION_BATCH=1` 서버 `/readyz` modelsLoaded true.
+- **남은 일:** RunPod GPU 에서 11-27 합격 시험(20명)과 같은 조건으로 처리량 재측정(`tools/gpu_test/preflight.py`·노트북), 실제 휴대폰 캠 사진(그림자 모드)으로 태블릿·스마트워치 오탐률 측정. 아래 11-26·11-27 절의 OWLv2 수치는 그때 기록이다.
 
 ### GPU 시간 줄이기 (2026-11-26, 워커 6개로도 4명 OK·8명 부족이었던 실측 뒤)
 - **가설:** 응시자 1명당 GPU 시간이 D-FINE(프레임마다 약 97ms) + OWLv2(5초마다 155ms) + RTMW 로 초당 약 0.17초라 GPU 하나가 약 6명에서 포화된다(계산이고 단계별 실측은 이 변경 뒤에 나온다). 프로세스를 늘려도 GPU 시간은 나눠 쓸 뿐이다.

@@ -89,7 +89,7 @@ def test_streaming_pipeline_makes_signed_hands_out_event(make_env, auth):
             assert wait_for(lambda: core.pipeline.processed > before)
     assert wait_for(lambda: len(rec.requests) >= 1)
     body = json.loads(rec.requests[0].content)
-    assert (body["type"], body["durationMs"], body["rulesVersion"]) == ("HANDS_OUT", 7000, "2026-11-27.1")
+    assert (body["type"], body["durationMs"], body["rulesVersion"]) == ("HANDS_OUT", 7000, "2026-12-03.1")
 
 
 def test_one_frame_in_flight_per_slot_and_newest_waiting_frame_wins(make_env, auth):
@@ -133,12 +133,12 @@ def test_other_slots_are_not_blocked_by_a_slow_frame(make_env, auth):
 
 def test_settings_batch_env_and_detector_selection(rules):
     s = Settings.from_env({"VISION_API_KEY": "k", "VISION_BATCH": "1", "VISION_BATCH_MAX": "8",
-                           "VISION_BATCH_WAIT_MS": "5", "VISION_PREP_THREADS": "2", "VISION_OWL_MAX_BATCH": "2"})
-    assert (s.batch, s.batch_max, s.batch_wait_ms, s.prep_threads, s.owl_max_batch) == (True, 8, 5.0, 2, 2)
+                           "VISION_BATCH_WAIT_MS": "5", "VISION_PREP_THREADS": "2"})
+    assert (s.batch, s.batch_max, s.batch_wait_ms, s.prep_threads) == (True, 8, 5.0, 2)
     assert Settings.from_env({"VISION_API_KEY": "k"}).batch is False
     assert Settings.from_env({"VISION_API_KEY": "k"}).device_preprocess is None
     assert Settings.from_env({"VISION_API_KEY": "k", "VISION_DEVICE_PREPROCESS": "1"}).device_preprocess is True
-    assert Settings.from_env({"VISION_API_KEY": "k", "VISION_FP16_SKIP": "dfine, owlv2"}).fp16_skip == {"dfine", "owlv2"}
+    assert Settings.from_env({"VISION_API_KEY": "k", "VISION_FP16_SKIP": "dfine, obj365"}).fp16_skip == {"dfine", "obj365"}
     from pair_vision.config import ConfigError
 
     with pytest.raises(ConfigError):

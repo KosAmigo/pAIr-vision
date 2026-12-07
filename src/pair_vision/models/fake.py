@@ -158,7 +158,6 @@ def create_detector(
     batch_max: int = 16,
     batch_wait_ms: float = 15.0,
     prep_threads: int = 4,
-    owl_max_batch: int = 4,
     fp16_skip: frozenset[str] = frozenset(),
     device_preprocess: bool | None = None,
 ) -> Detector:
@@ -176,7 +175,7 @@ def create_detector(
             from pair_vision.rules.config import ModelRules
 
             backend = RealBatchBackend(models_dir, model_rules or ModelRules(), lock_path=lock_path, verify=verify,
-                                       owl_max_batch=owl_max_batch, fp16_skip=fp16_skip,
+                                       fp16_skip=fp16_skip,
                                        device_preprocess=device_preprocess)
         else:
             raise ValueError(f"지원하지 않는 detector: {kind!r} (fake | real)")

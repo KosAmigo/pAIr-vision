@@ -1,11 +1,11 @@
-"""실제 모델 묶음 추론 백엔드(VISION_BATCH=1, VISION_DETECTOR=real): D-FINE·RTMW·OWLv2 를 응시자 사이 묶음으로 돌린다.
+"""실제 모델 묶음 추론 백엔드(VISION_BATCH=1, VISION_DETECTOR=real): D-FINE(COCO·Objects365)·RTMW 를 응시자 사이 묶음으로 돌린다.
 
 단계(엔진이 단계마다 대기 작업을 묶는다)
-- 휴대폰: [dfine](세션마다 dfine_interval_ms 주기) -> rtmw(프레임 전체 한 상자 -> 손) -> [owlv2](owl_interval_ms 주기)
+- 휴대폰: [dfine](세션마다 dfine_interval_ms 주기) -> rtmw(프레임 전체 한 상자 -> 손) -> [obj365](obj365_interval_ms 주기)
 - 웹캠  : [person](YOLOX, person_box_interval_ms 주기, 사이에는 직전 상자 재사용) -> rtmw(사람 상자마다)
 - rtmw 는 휴대폰 손과 웹캠 얼굴·몸을 **한 묶음**에 섞어 돌린다(같은 모델).
-CPU 풀(prepare): JPEG 풀기·BGR 변환·RTMW 자르기(약 0.5ms)·주기 판단. GPU 이면 D-FINE·OWLv2 전처리는 엔진 스레드에서 GPU 로
-(models.fast_preprocess), CPU 이면 전처리 스레드에서 torch 로 한다(OWLv2 기준 전처리 120ms/장 -> 수 ms).
+CPU 풀(prepare): JPEG 풀기·BGR 변환·RTMW 자르기(약 0.5ms)·주기 판단. GPU 이면 D-FINE 전처리는 엔진 스레드에서 GPU 로
+(models.fast_preprocess), CPU 이면 전처리 스레드에서 torch 로 한다. D-FINE 두 판은 같은 입력 텐서를 쓴다(한 번만 만든다).
 주기(cadence)는 그 단계가 성공했을 때만 갱신한다(실패하면 다음 프레임에 다시). 칸마다 처리 중 1장이라 같은 세션 상태를
 두 스레드가 동시에 고치지 않는다.
 """
@@ -25,21 +25,20 @@ from pair_vision.rules.config import ModelRules
 
 log = logging.getLogger("pair_vision.batch_real")
 
-GPU_STAGE_ORDER = ("dfine", "person", "rtmw", "owlv2")
+GPU_STAGE_ORDER = ("dfine", "person", "rtmw", "obj365")
 
 
 class RealBatchBackend(RealDetector, BatchBackend):
     name = "real-batch"
 
     def __init__(self, models_dir: str | Path, rules: ModelRules, *, lock_path=None, verify: bool = True,
-                 owl_max_batch: int = 4, warmup: bool | None = None, fp16_skip: frozenset[str] = frozenset(),
+                 warmup: bool | None = None, fp16_skip: frozenset[str] = frozenset(),
                  device_preprocess: bool | None = None) -> None:
         if rules.vision_backend != "rtmw":
             raise ValueError("묶음 추론(VISION_BATCH=1)은 models.vision_backend: rtmw 에서만 쓴다")
         super().__init__(models_dir, rules, lock_path=lock_path, verify=verify, fp16_skip=fp16_skip)
-        self._owl_max = max(1, owl_max_batch)
         self._warmup = warmup  # None 이면 GPU 일 때만
-        # 전부 GPU 경로(JPEG 풀기·D-FINE/OWLv2 전처리·RTMW 자르기·YOLOX 레터박스). None 이면 GPU + fast_preprocess 일 때.
+        # 전부 GPU 경로(JPEG 풀기·D-FINE 전처리·RTMW 자르기·YOLOX 레터박스). None 이면 GPU + fast_preprocess 일 때.
         # True 면 CPU 에서도 같은 torch 경로를 탄다(시험용).
         self._device_pre_opt = device_preprocess
         self.device_preprocess = False
@@ -65,9 +64,9 @@ class RealBatchBackend(RealDetector, BatchBackend):
         rgb = np.full((384, 512, 3), 128, dtype=np.uint8)
         bgr = rgb[:, :, ::-1].copy()
         for n in range(1, 17):  # 묶음 크기마다(입력 모양이 처음 나올 때의 지연을 시험 전에 치른다)
-            self.coco_batch([self.coco_pixels(rgb, self._device)] * n, [(384, 512)] * n)
-        for n in range(1, self._owl_max + 1):
-            self.owl_batch([self.owl_pixels(rgb, self._device)] * n, [(384, 512)] * n)
+            pixels = [self.coco_pixels(rgb, self._device)] * n
+            self.coco_batch(pixels, [(384, 512)] * n)
+            self.obj365_batch(pixels, [(384, 512)] * n)
         crop = self._rtmw.crop(bgr, self._rtmw.full_frame(512, 384)[0])
         for n in (1, 2, 4, 8, 16, 32):
             self._rtmw.pose_batch([crop] * n)
@@ -85,9 +84,6 @@ class RealBatchBackend(RealDetector, BatchBackend):
             self._rtmw.person_boxes_on_device(imgs[0])
             self._rtmw.crops_on_device(imgs[0], self._rtmw.full_frame(512, 384))
         log.info("GPU 예열 끝 (%.1f초)", time.perf_counter() - t)
-
-    def max_batch(self, stage: str, default: int) -> int:
-        return min(default, self._owl_max) if stage == "owlv2" else default
 
     def stats(self) -> dict[str, tuple[float, float]]:
         return self._timer.snapshot()  # decode(전처리 스레드). 단계별 시간은 엔진이 센다
@@ -112,14 +108,12 @@ class RealBatchBackend(RealDetector, BatchBackend):
         if f.channel == PHONE:
             if self._coco_cadence.due(f.key, f.recv_ms) or f.key not in self._last_coco:
                 stages.append("dfine")
-                if cpu_pixels:
-                    st["dfine_px"] = self.coco_pixels(rgb)
             st["crops"] = [self._rtmw.crop(bgr, self._rtmw.full_frame(width, height)[0])]
             stages.append("rtmw")
-            if self._owl_cadence.due(f.key, f.recv_ms):
-                stages.append("owlv2")
-                if cpu_pixels:
-                    st["owl_px"] = self.owl_pixels(rgb)
+            if self._obj365_cadence.due(f.key, f.recv_ms):
+                stages.append("obj365")
+            if cpu_pixels and stages != ["rtmw"]:
+                st["dfine_px"] = self.coco_pixels(rgb)  # D-FINE 두 판이 같이 쓴다
             return stages
         boxes = self._rtmw.boxes.get(f.key, f.recv_ms)
         if boxes is None:
@@ -137,8 +131,8 @@ class RealBatchBackend(RealDetector, BatchBackend):
             if self._coco_cadence.due(f.key, f.recv_ms) or f.key not in self._last_coco:
                 stages.append("dfine")
             stages.append("rtmw")
-            if self._owl_cadence.due(f.key, f.recv_ms):
-                stages.append("owlv2")
+            if self._obj365_cadence.due(f.key, f.recv_ms):
+                stages.append("obj365")
             job.state["boxes"] = None  # 프레임 전체(크기는 풀고 나서)
             return stages
         boxes = self._rtmw.boxes.get(f.key, f.recv_ms)
@@ -157,19 +151,15 @@ class RealBatchBackend(RealDetector, BatchBackend):
         if self.device_preprocess and stage in ("decode", "person", "rtmw"):
             self._run_device_stage(stage, jobs)
         elif stage == "dfine":
-            pixels = [j.state.pop("dfine_px", None) for j in jobs]
-            pixels = [p if p is not None else self.coco_pixels(j.state["rgb"], self._device) for p, j in zip(pixels, jobs)]
-            results = self.coco_batch(pixels, [j.state["size"] for j in jobs])
+            results = self.coco_batch(self._dfine_inputs(jobs), [j.state["size"] for j in jobs])
             for job, found in zip(jobs, results, strict=True):
                 self._last_coco[job.frame.key] = best_per_label(found)
                 self._coco_cadence.mark(job.frame.key, job.frame.recv_ms)
-        elif stage == "owlv2":
-            pixels = [j.state.pop("owl_px", None) for j in jobs]
-            pixels = [p if p is not None else self.owl_pixels(j.state["rgb"], self._device) for p, j in zip(pixels, jobs)]
-            results = self.owl_batch(pixels, [j.state["size"] for j in jobs])
+        elif stage == "obj365":
+            results = self.obj365_batch(self._dfine_inputs(jobs), [j.state["size"] for j in jobs])
             for job, found in zip(jobs, results, strict=True):
-                job.state["owl"] = found
-                self._owl_cadence.mark(job.frame.key, job.frame.recv_ms)
+                job.state["obj365"] = found
+                self._obj365_cadence.mark(job.frame.key, job.frame.recv_ms)
         elif stage == "person":
             for job in jobs:  # YOLOX ONNX 는 배치 1 고정
                 boxes = self._rtmw.person_boxes(job.state["bgr"])
@@ -186,13 +176,20 @@ class RealBatchBackend(RealDetector, BatchBackend):
         else:
             raise ValueError(f"모르는 단계: {stage}")
 
+    def _dfine_inputs(self, jobs: list[Job]) -> list:
+        """D-FINE 입력 텐서. 두 판(COCO·Objects365)이 같은 텐서를 쓰므로 처음 만든 것을 작업 상태에 두고 다시 쓴다."""
+        for job in jobs:
+            if job.state.get("dfine_px") is None:
+                job.state["dfine_px"] = self.coco_pixels(job.state["rgb"], self._device)
+        return [job.state["dfine_px"] for job in jobs]
+
     def _run_device_stage(self, stage: str, jobs: list[Job]) -> None:
         if stage == "decode":  # nvJPEG 묶음 한 번
             from pair_vision.models.preprocess import decode_jpegs
 
             imgs = decode_jpegs([j.frame.jpeg for j in jobs], self._device)  # 시간은 엔진이 단계 'decode' 로 센다
             for job, img in zip(jobs, imgs, strict=True):
-                job.state["rgb"] = img  # (3,H,W) uint8 텐서 - D-FINE·OWLv2 전처리 함수가 그대로 받는다
+                job.state["rgb"] = img  # (3,H,W) uint8 텐서 - D-FINE 전처리 함수가 그대로 받는다
                 job.state["size"] = (int(img.shape[1]), int(img.shape[2]))
         elif stage == "person":
             for job in jobs:
@@ -222,8 +219,8 @@ class RealBatchBackend(RealDetector, BatchBackend):
                              webcam=self._rtmw.webcam_from(st["poses"], width, height))
         hands = self._rtmw.hands_from(st["poses"][0], width, height)
         best = self._last_coco.get(f.key, {})  # 처리 중에 세션이 끝나(forget) 지워졌을 수 있다
-        owl = st.get("owl", [])
-        extra = [o for o in (*best.values(), *best_per_label(owl).values()) if o.label not in ("keyboard", "mouse")]
+        obj365 = st.get("obj365", [])
+        extra = [o for o in (*best.values(), *best_per_label(obj365).values()) if o.label not in ("keyboard", "mouse")]
         return Detection(
             key=f.key, channel=f.channel, seq=f.seq, recv_ms=f.recv_ms,
             keyboard=best["keyboard"].box if "keyboard" in best else None,

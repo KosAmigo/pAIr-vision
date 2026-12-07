@@ -15,23 +15,23 @@ def engine(**over):
     return ObjectRuleEngine(rules)
 
 
-def test_tablet_event_after_min_duration_sampled_every_10s():
+def test_tablet_event_after_min_duration_sampled_every_3s():
     e = engine()
     out = []
-    for t in range(0, 22000, 10000):  # 0, 10000, 20000: OWLv2 주기 샘플(10초)
+    for t in range(0, 13000, 3000):  # 0·3·6·9·12초: Objects365 주기 샘플(3초)
         out += e.feed(t, {"tablet": 0.7})
-    assert [(v.type, v.final, v.duration_ms) for v in out] == [("TABLET", False, 20000)]
+    assert [(v.type, v.final, v.duration_ms) for v in out] == [("TABLET", False, 12000)]
     assert out[0].confidence == 0.7
 
 
 def test_gap_longer_than_tolerance_restarts_count():
     e = engine()
     assert e.feed(0, {"tablet": 0.6}) == []
-    assert e.feed(10000, {}) == []
-    assert e.feed(25000, {"tablet": 0.6}) == []  # 25초 만에 다시 보임(끊김 허용 20초 초과) -> 새로 센다
-    assert e.feed(35000, {"tablet": 0.6}) == []
-    out = e.feed(45000, {"tablet": 0.6})
-    assert len(out) == 1 and out[0].started_at_ms == 25000
+    assert e.feed(3000, {}) == []
+    assert e.feed(10000, {"tablet": 0.6}) == []  # 10초 만에 다시 보임(끊김 허용 9초 초과) -> 새로 센다
+    assert e.feed(16000, {"tablet": 0.6}) == []
+    out = e.feed(22000, {"tablet": 0.6})
+    assert len(out) == 1 and out[0].started_at_ms == 10000
 
 
 def test_final_event_and_cooldown():
@@ -89,11 +89,11 @@ def test_session_emits_tablet_in_exam_but_not_in_check(rules):
     tablet = ObjectDet("tablet", 0.8, Box(0, 0, 0.2, 0.2))
     exam = Session("K", "exam", 0, profile)
     events = []
-    for t in (0, 10000, 20000):
+    for t in range(0, 13000, 3000):
         events += exam.on_detection(phone_det(t, objects=[tablet])).events
     assert [e.type for e in events] == ["TABLET"]
     check = Session("K", "check", 0, profile)
-    assert all(check.on_detection(phone_det(t, objects=[tablet])).events == [] for t in (0, 10000, 20000))
+    assert all(check.on_detection(phone_det(t, objects=[tablet])).events == [] for t in range(0, 13000, 3000))
 
 
 def test_three_hands_make_shadow_event_only_in_engine(rules):
@@ -106,31 +106,37 @@ def test_three_hands_make_shadow_event_only_in_engine(rules):
 
 def test_config_defaults_and_validation(rules):
     p = rules.profile("default")
-    # OWLv2 10초 주기(2026-11-27): 태블릿·스마트워치는 주기 2배 이상의 끊김 허용, 이전과 같은 표본 수(3·4번)
-    assert rules.models.owl_interval_ms == 10000
-    assert (p.objects["tablet"].min_ms, p.objects["tablet"].gap_ms) == (20000, 20000)
-    assert (p.objects["smartwatch"].min_ms, p.objects["smartwatch"].gap_ms) == (30000, 20000)
-    assert rules.version == "2026-11-27.1"
+    # Objects365 3초 주기(2026-12-03): 태블릿·스마트워치는 주기 3배의 끊김 허용, 표본 5·6번
+    assert rules.models.obj365_interval_ms == 3000
+    assert (p.objects["tablet"].min_ms, p.objects["tablet"].gap_ms) == (12000, 9000)
+    assert (p.objects["smartwatch"].min_ms, p.objects["smartwatch"].gap_ms) == (15000, 9000)
+    assert p.check.smartwatch_hold_ms == 9000
+    assert (rules.models.tablet_threshold, rules.models.smartwatch_threshold, rules.models.phone_threshold) == (0.3, 0.5, 0.25)
+    assert rules.version == "2026-12-03.1"
     assert rules.models.hand_threshold == 0.5 and rules.models.max_hands == 4
     base = {"version": "v", "profiles": {"default": {}}}
     with pytest.raises(ValueError, match="gap_ms"):
-        parse_rules({**base, "models": {"owl_interval_ms": 15000}})  # 기본 gap 20000 < 2*15000
+        parse_rules({**base, "models": {"obj365_interval_ms": 5000}})  # 기본 gap 9000 < 2*5000
+    with pytest.raises(ValueError, match="smartwatch_hold_ms"):
+        parse_rules({"version": "v", "profiles": {"default": {"check": {"smartwatch_hold_ms": 5000}}}})  # 5000 < 2*3000
+    with pytest.raises(ValueError, match="obj365_interval_ms"):
+        parse_rules({**base, "models": {"owl_interval_ms": 10000}})  # 옛 키는 조용히 무시하지 않고 막는다
     with pytest.raises(ValueError, match="알 수 없는"):
         parse_rules({"version": "v", "profiles": {"default": {"objects": {"cat": {}}}}})
     with pytest.raises(ValueError, match="tablet_threshold"):
         parse_rules({**base, "models": {"tablet_threshold": 1.5}})
 
 
-def test_tablet_event_from_owl_samples_every_ten_seconds(rules):
-    """OWLv2 가 10초마다만 태블릿을 볼 때(사이 프레임은 물체 없음) 3번째 표본(20초)에서 이벤트가 난다."""
+def test_tablet_event_from_obj365_samples_every_three_seconds(rules):
+    """Objects365 D-FINE 이 3초마다만 태블릿을 볼 때(사이 프레임은 물체 없음) 5번째 표본(12초)에서 이벤트가 난다."""
     s = Session("K", "exam", 0, rules.profile("default"))
     tablet = ObjectDet("tablet", 0.8, Box(0.1, 0.1, 0.4, 0.3))
     events = []
-    for t in range(0, 31000, 1000):
-        seen = t % 10000 == 0  # 0·10·20·30초에만 OWLv2 결과
+    for t in range(0, 16000, 1000):
+        seen = t % 3000 == 0  # 0·3·6·9·12·15초에만 Objects365 결과
         events += s.on_detection(phone_det(t, objects=[tablet] if seen else [])).events
     assert [e.type for e in events] == ["TABLET"]
-    assert events[0].duration_ms == 20000
+    assert events[0].duration_ms == 12000
 
 
 def test_model_engine_flags_parse_and_validate():
@@ -198,10 +204,10 @@ def test_session_passes_best_box_per_label(rules):
     low = ObjectDet("tablet", 0.4, Box(0, 0, 0.1, 0.1))
     high = ObjectDet("tablet", 0.9, Box(0.5, 0.5, 0.7, 0.7))
     events = []
-    for t in (0, 10000, 20000):
+    for t in range(0, 13000, 3000):
         events += s.on_detection(phone_det(t, objects=[low, high])).events
     boxes = events[0].detail["boxes"]
-    assert [b["recvMs"] for b in boxes] == [0, 10000, 20000]
+    assert [b["recvMs"] for b in boxes] == [0, 3000, 6000, 9000, 12000]
     assert all((b["x0"], b["y0"], b["x1"], b["y1"], b["score"]) == (0.5, 0.5, 0.7, 0.7, 0.9) for b in boxes)
 
 

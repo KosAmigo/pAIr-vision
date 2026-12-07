@@ -68,8 +68,8 @@ def same_boxes(a, b, tol=0.02):
 def test_cpu_keeps_fp32(batched, single):
     import torch
 
-    assert single.precision == batched._backend.precision == {"dfine": "fp32", "owlv2": "fp32"}
-    assert next(single._owl.parameters()).dtype == torch.float32 and next(single._dfine.parameters()).dtype == torch.float32
+    assert single.precision == batched._backend.precision == {"dfine": "fp32", "obj365": "fp32"}
+    assert next(single._obj365.parameters()).dtype == torch.float32 and next(single._dfine.parameters()).dtype == torch.float32
 
 
 def test_batched_phone_results_match_one_by_one(batched, single):
@@ -86,7 +86,7 @@ def test_batched_phone_results_match_one_by_one(batched, single):
         for gh, wh in zip(g.hands, w.hands):
             assert abs(gh.x - wh.x) < 0.01 and abs(gh.y - wh.y) < 0.01
     stages = {s for s, _ in batched.sizes}
-    assert {"dfine", "rtmw", "owlv2"} <= stages
+    assert {"dfine", "rtmw", "obj365"} <= stages
     assert max(n for s, n in batched.sizes if s == "rtmw") > 1  # 실제로 여러 응시자가 한 묶음으로 돌았다
 
 
@@ -102,12 +102,14 @@ def test_cadences_and_person_box_reuse(batched):
     assert calls("person") == 1 and calls("rtmw") == 3
     batched.run([Frame("W", "webcam", 9, 3000, web)])  # 3초 지남 -> 다시 찾는다
     assert calls("person") == 2
-    for t in (0, 1000, 2000, 3000):  # D-FINE 3초 주기, OWLv2 10초 주기
+    for t in (0, 1000, 2000, 3000):  # D-FINE COCO·Objects365 모두 3초 주기
         batched.run([Frame("C", "phone", t + 1, t, jpeg(2))])
-    assert calls("dfine") == 2 and calls("owlv2") == 1
-    batched.forget("C")
+    assert calls("dfine") == 2 and calls("obj365") == 2
     batched.run([Frame("C", "phone", 9, 3500, jpeg(2))])
-    assert calls("owlv2") == 2  # 세션이 끝나면 주기 상태도 지운다
+    assert calls("obj365") == 2  # 3초 안: 실행 안 함
+    batched.forget("C")
+    batched.run([Frame("C", "phone", 10, 3600, jpeg(2))])
+    assert calls("obj365") == 3  # 세션이 끝나면 주기 상태도 지운다
 
 
 def test_webcam_features_match_one_by_one(batched, single):

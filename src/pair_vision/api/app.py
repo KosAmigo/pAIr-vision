@@ -50,7 +50,6 @@ def build_core(
         batch_max=settings.batch_max,
         batch_wait_ms=settings.batch_wait_ms,
         prep_threads=settings.prep_threads,
-        owl_max_batch=settings.owl_max_batch,
         fp16_skip=settings.fp16_skip,
         device_preprocess=settings.device_preprocess,
     )

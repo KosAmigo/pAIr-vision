@@ -14,12 +14,8 @@ RTMW_POSE_FILE = "rtmw/rtmw-dw-l-m_256x192.onnx"
 
 # D-FINE(COCO) 라벨 -> 서버 라벨. 노트는 COCO book.
 COCO_LABELS = {"keyboard": "keyboard", "mouse": "mouse", "book": "note"}
-# OWLv2 문장 -> 서버 라벨
-OWL_PROMPTS = {
-    "a tablet": "tablet",
-    "a smartwatch on a wrist": "smartwatch",
-    "a smartphone": "phone",
-}
+# D-FINE(Objects365) 라벨 -> 서버 라벨 (2026-12-03, OWLv2 대신). 다른 휴대폰은 이벤트 유형 없이 기록만.
+OBJ365_LABELS = {"Tablet": "tablet", "Watch": "smartwatch", "Cell Phone": "phone"}
 
 
 class Cadence:
@@ -62,11 +58,7 @@ class StageTimer:
 
 
 def box_in_image(box: Sequence[float], width: int, height: int) -> Box:
-    """픽셀 박스를 사진 크기로 나눠 0~1 로 바꾼다(사진 밖은 잘라낸다).
-
-    OWLv2 는 긴 변 기준 정사각형 패딩 평면의 좌표를 내고 사진은 그 왼쪽 위에 놓이므로
-    사진의 가로·세로로 나누면 곧바로 사진 기준 좌표다.
-    """
+    """픽셀 박스를 사진 크기로 나눠 0~1 로 바꾼다(사진 밖은 잘라낸다)."""
     x0, y0, x1, y1 = (
         min(1.0, max(0.0, v))
         for v in (box[0] / width, box[1] / height, box[2] / width, box[3] / height)

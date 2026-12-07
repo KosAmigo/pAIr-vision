@@ -13,9 +13,9 @@ pytest.importorskip("scipy")
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = Path(os.environ.get("VISION_MODELS_DIR", ROOT / "models"))
-OWL = MODELS / "owlv2-base-patch16-ensemble"
 DFINE = MODELS / "dfine-small-coco"
-pytestmark = pytest.mark.skipif(not (OWL / "preprocessor_config.json").is_file(), reason="모델 폴더 없음")
+OBJ365 = MODELS / "dfine-small-obj365"
+pytestmark = pytest.mark.skipif(not (DFINE / "preprocessor_config.json").is_file(), reason="모델 폴더 없음")
 
 
 def photo(h: int, w: int, seed: int = 0) -> np.ndarray:
@@ -28,19 +28,15 @@ def photo(h: int, w: int, seed: int = 0) -> np.ndarray:
     return np.clip(img, 0, 255).astype(np.uint8)
 
 
-@pytest.mark.parametrize("shape", [(384, 512), (300, 400), (512, 384), (1080, 1440)])
-def test_owl_pixels_match_reference_processor(shape):
-    from transformers import AutoImageProcessor
+@pytest.mark.skipif(not (OBJ365 / "preprocessor_config.json").is_file(), reason="Objects365 모델 폴더 없음")
+def test_obj365_uses_the_same_preprocessing_as_coco():
+    """D-FINE 두 판이 입력 텐서 하나를 같이 쓰는 근거(real.py coco_pixels)."""
+    import json
 
-    from pair_vision.models.preprocess import owl_pixels
+    def load(folder):
+        return json.loads((folder / "preprocessor_config.json").read_text(encoding="utf-8"))
 
-    rgb = photo(*shape)
-    ref = AutoImageProcessor.from_pretrained(OWL)(images=rgb, return_tensors="pt")["pixel_values"][0]
-    got = owl_pixels(rgb)
-    assert got.shape == ref.shape == (3, 960, 960)
-    inner = (slice(None), slice(4, -4), slice(4, -4))  # 가장자리 몇 픽셀은 보간 경계 처리 방식이 다르다
-    diff = (got - ref)[inner].abs()
-    assert float(diff.mean()) < 0.005 and float(diff.quantile(0.999)) < 0.1
+    assert load(OBJ365) == load(DFINE)
 
 
 @pytest.mark.parametrize("shape", [(384, 512), (300, 400)])

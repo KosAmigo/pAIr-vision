@@ -26,18 +26,18 @@ class ObjectRule:
     """물체(태블릿·노트·스마트워치 등) 이벤트 규칙: 연속으로 보이는 시간이 min_ms 이상이면 이벤트."""
 
     min_ms: int
-    gap_ms: int  # 안 보여도 이 시간까지는 같은 상태로 이어 센다(OWLv2 는 주기 검출이라 주기의 2배 이상이어야 한다)
+    gap_ms: int  # 안 보여도 이 시간까지는 같은 상태로 이어 센다(주기 검출 모델이면 주기의 2배 이상이어야 한다)
     cooldown_ms: int  # 이벤트가 끝난 시점부터 재발 최소 간격
     shadow: bool = False  # true 면 콜백을 보내지 않고 지표·로그에만 남긴다(그림자 모드)
 
 
 # 설계 문서에 값이 없어 보수적으로 둔 시작값(실측 전 임시). 근거는 README "가정한 값".
 DEFAULT_OBJECT_RULES: dict[str, ObjectRule] = {
-    # OWLv2 10초 주기(2026-11-27, GPU 1장 20명 목표): 끊김 허용은 주기의 2배, 연속 시간은 예전과 같은 표본 수
-    # (태블릿 3번: 0·10·20초, 스마트워치 4번: 0·10·20·30초)가 되도록 늘렸다.
-    "tablet": ObjectRule(min_ms=20000, gap_ms=20000, cooldown_ms=30000),
+    # D-FINE Objects365 3초 주기(2026-12-03, OWLv2 10초 대신): 끊김 허용은 주기의 3배(9초, 검출 한 번 놓쳐도 이어 셈),
+    # 연속 시간은 표본 5번(태블릿 0~12초)·6번(스마트워치 0~15초). OWLv2 때(20초·30초)보다 빨리 잡는다.
+    "tablet": ObjectRule(min_ms=12000, gap_ms=9000, cooldown_ms=30000),
     "note": ObjectRule(min_ms=10000, gap_ms=7000, cooldown_ms=30000),  # D-FINE 주기(3초)의 2배 이상
-    "smartwatch": ObjectRule(min_ms=30000, gap_ms=20000, cooldown_ms=60000),
+    "smartwatch": ObjectRule(min_ms=15000, gap_ms=9000, cooldown_ms=60000),
     "many_hands": ObjectRule(min_ms=5000, gap_ms=3000, cooldown_ms=30000, shadow=True),
 }
 
@@ -73,8 +73,9 @@ class WebcamRules:
 class CheckRules:
     pass_hold_ms: int = 3000
     min_interval_ms: int = 500
-    # 스마트워치가 마지막으로 보인 뒤 이 시간 동안은 "있음"으로 본다. OWLv2 는 몇 초 주기로만 돌므로 그 주기의 2배 이상이어야 한다
-    smartwatch_hold_ms: int = 20000
+    # 스마트워치가 마지막으로 보인 뒤 이 시간 동안은 "있음"으로 본다. Objects365 D-FINE 은 몇 초 주기로만 돌므로
+    # models.obj365_interval_ms 의 2배 이상이어야 한다(설정 검사). 3초 주기의 3배.
+    smartwatch_hold_ms: int = 9000
 
 
 @dataclass(frozen=True)
@@ -94,10 +95,11 @@ class ModelRules:
     keyboard_threshold: float = 0.3
     mouse_threshold: float = 0.4
     note_threshold: float = 0.3  # COCO book
-    tablet_threshold: float = 0.5
+    # D-FINE Objects365(2026-12-03 실험 점수 기준 시작값): 태블릿 0.32~0.72, 스마트워치 0.73~0.79(없는 사진 0), 휴대폰 0.24~0.43
+    tablet_threshold: float = 0.3
     smartwatch_threshold: float = 0.5
-    phone_threshold: float = 0.5
-    owl_interval_ms: int = 10000
+    phone_threshold: float = 0.25  # 다른 휴대폰: 이벤트 유형 없음, 기록만
+    obj365_interval_ms: int = 3000  # D-FINE Objects365(태블릿·스마트워치·휴대폰)를 세션마다 이 주기로
     # D-FINE(키보드·마우스·노트): 세션마다 이 주기로만 돌리고 사이에는 직전 결과를 재사용한다(0 = 매 프레임). 책상 위 물체는 거의 안 움직이고 GPU 시간의 가장 큰 몫이다.
     dfine_interval_ms: int = 3000
     hand_threshold: float = 0.5
@@ -109,8 +111,8 @@ class ModelRules:
     yaw_scale: float = 0.55  # RTMW 6점 모델의 yaw 는 실제보다 2배쯤 크게 나오고 흔들려 줄인다(본인 사진 10장 기준, 다른 사람으로 재확인 필요)
     pitch_scale: float = 1.0
     # 묶음 추론 엔진(VISION_BATCH=1)·단일 경로 공통. 검출 수치에 작게나마 영향이 있어 규칙 파일(rulesVersion)로 추적한다.
-    fp16: bool = True  # D-FINE·OWLv2 반정밀도. GPU 일 때만 쓰고 CPU 에서는 항상 fp32
-    fast_preprocess: bool = True  # D-FINE·OWLv2 이미지 전처리를 torch(가능하면 GPU)로. false 면 transformers 기본 전처리(OWLv2 CPU 약 120ms/장)
+    fp16: bool = True  # D-FINE(두 판) 혼합 정밀도. GPU 일 때만 쓰고 CPU 에서는 항상 fp32
+    fast_preprocess: bool = True  # D-FINE 이미지 전처리를 torch(가능하면 GPU)로. false 면 transformers 기본 전처리
     person_box_interval_ms: int = 3000  # 웹캠 사람 상자(YOLOX)를 세션마다 이 주기로만 찾고 사이에는 직전 상자 재사용(0 = 매 프레임)
     pose_every: int = 3  # 웹캠: 얼굴은 매 프레임, 포즈(어깨)는 N 프레임마다(사이에는 직전 값 재사용, CPU 절약. 프론트는 4)
 
@@ -219,6 +221,8 @@ def _score(section: str, key: str, value: object) -> float:
 
 def _parse_models(raw: Mapping) -> ModelRules:
     d = ModelRules()
+    if "owl_interval_ms" in raw:  # 2026-12-03 OWLv2 를 뺐다. 옛 규칙 파일이 조용히 기본값으로 돌지 않게 막는다
+        raise ValueError("규칙 설정 models.owl_interval_ms 는 없어졌습니다(OWLv2 제거). models.obj365_interval_ms 를 쓰세요.")
     max_hands = raw.get("max_hands", d.max_hands)
     if not isinstance(max_hands, int) or isinstance(max_hands, bool) or max_hands < 2:
         raise ValueError(f"규칙 설정 models.max_hands 는 2 이상의 정수여야 합니다: {max_hands!r}")
@@ -250,7 +254,7 @@ def _parse_models(raw: Mapping) -> ModelRules:
         vision_backend=backend,
         **extra,
         pose_every=pose_every,
-        owl_interval_ms=_positive("models", "owl_interval_ms", raw.get("owl_interval_ms", d.owl_interval_ms)),
+        obj365_interval_ms=_positive("models", "obj365_interval_ms", raw.get("obj365_interval_ms", d.obj365_interval_ms)),
         dfine_interval_ms=_positive("models", "dfine_interval_ms", raw.get("dfine_interval_ms", d.dfine_interval_ms)),
         max_hands=max_hands,
         hand_merge_distance=float(merge),
@@ -271,12 +275,16 @@ def parse_rules(data: Mapping) -> RulesConfig:
     profiles = {name: _parse_profile(name, raw or {}) for name, raw in profiles_raw.items()}
     models = _parse_models(data.get("models") or {})
     for profile in profiles.values():
-        for label in ("tablet", "smartwatch"):  # OWLv2 주기 검출: 끊김 허용이 주기의 2배보다 짧으면 이벤트가 안 난다
-            if profile.objects[label].gap_ms < 2 * models.owl_interval_ms:
+        for label in ("tablet", "smartwatch"):  # Objects365 주기 검출: 끊김 허용이 주기의 2배보다 짧으면 이벤트가 안 난다
+            if profile.objects[label].gap_ms < 2 * models.obj365_interval_ms:
                 raise ValueError(
-                    f"규칙 설정 objects.{label}.gap_ms 는 models.owl_interval_ms 의 2배 이상이어야 합니다 "
+                    f"규칙 설정 objects.{label}.gap_ms 는 models.obj365_interval_ms 의 2배 이상이어야 합니다 "
                     f"(프로필 {profile.name})."
                 )
+        if profile.check.smartwatch_hold_ms < 2 * models.obj365_interval_ms:
+            raise ValueError(
+                f"규칙 설정 check.smartwatch_hold_ms 는 models.obj365_interval_ms 의 2배 이상이어야 합니다 (프로필 {profile.name})."
+            )
         if profile.objects["note"].gap_ms < 2 * models.dfine_interval_ms:
             raise ValueError(
                 f"규칙 설정 objects.note.gap_ms 는 models.dfine_interval_ms 의 2배 이상이어야 합니다 (프로필 {profile.name})."
