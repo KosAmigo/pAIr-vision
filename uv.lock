@@ -1626,6 +1626,11 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+eval = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pillow" },
+]
 mediapipe = [
     { name = "mediapipe" },
 ]
@@ -1653,8 +1658,10 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "mediapipe", marker = "extra == 'mediapipe'", specifier = ">=0.10" },
+    { name = "numpy", marker = "extra == 'eval'", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'real'", specifier = ">=1.26" },
     { name = "onnxruntime", marker = "extra == 'real'", specifier = ">=1.20" },
+    { name = "pillow", marker = "extra == 'eval'", specifier = ">=10" },
     { name = "pillow", marker = "extra == 'real'", specifier = ">=10" },
     { name = "prometheus-client", specifier = ">=0.20" },
     { name = "pyyaml", specifier = ">=6" },
@@ -1665,7 +1672,7 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
     { name = "websockets", specifier = ">=13" },
 ]
-provides-extras = ["real", "mediapipe"]
+provides-extras = ["real", "eval", "mediapipe"]
 
 [package.metadata.requires-dev]
 dev = [

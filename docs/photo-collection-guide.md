@@ -34,4 +34,6 @@ uv run python -m tools.bench.compare --images C:\photos\desk --models fake
 uv run python -m tools.bench.compare --images C:\photos\desk --models rtdetr-r18,dfine-s,owlv2,mediapipe-hands --json out.json
 ```
 
+정답 라벨로 정확도와 효과 처리 강건성을 재는 방법은 README "정확도 측정"(`tools/eval`)을 본다. 웹캠은 사람마다 정면 보정 사진 3장 이상을 함께 찍는다.
+
 가중치·라이브러리가 없는 모델은 건너뛴다. GPU(CUDA) 없는 PC의 수치는 CPU 기준이라 RunPod 용량(M4)으로 환산할 수 없다.

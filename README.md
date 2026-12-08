@@ -124,6 +124,22 @@ python tools/replay/replay.py --api-key dev-key --photos <사진 폴더> --photo
 - 통합 시험: `$env:VISION_TEST_PHOTOS = "<사진 폴더>"; python -m pytest tests/test_real_models.py` (가중치와 사진이 없으면 건너뜀).
 - 실제 모델 이미지(CPU): `docker compose --profile real up --build vision-real` (`models/`를 `/models`로 읽기 전용 마운트).
 
+### 정확도 측정 (정답 라벨 사진)
+
+모델과 규칙 판정이 사진 한 장 단위로 얼마나 맞는지 잽니다(`tools/eval`). 1단계는 원본 사진의 라벨별 재현율, 정밀도, F1과 정상 사진 오탐률입니다. 2단계는 같은 사진에 효과(축소, JPEG 압축, 흐림, 밝기, 노이즈, 일부 가림, 계약 화질 400px·q55)를 강도별로 입혀 같은 지표가 얼마나 떨어지는지 봅니다. 지속 시간 규칙은 넣지 않습니다(이벤트 단위 측정은 따로).
+
+```powershell
+uv sync --extra real --extra eval
+uv run python -m tools.eval.run template --images C:/dev/eval-photos/webcam --channel webcam --out C:/dev/eval-photos/webcam.csv
+uv run python -m tools.eval.run eval --labels C:/dev/eval-photos/webcam.csv --augment all --report eval.md --json eval.json
+```
+
+- 라벨 CSV 열: `path`(CSV 기준 상대 경로), `channel`(`webcam`|`phone`), `subject`(사람), `labels`(맞는 조건을 `;`로, 비우면 정상), `calib`(1이면 보정용 정면 사진).
+- 라벨: 웹캠 `no_face` `multi_face` `head_turn` `head_down` `gaze_away` `torso_shift` `torso_turn`, 휴대폰 `hands_out` `hand_out_one` `tablet` `note` `smartwatch`.
+- 웹캠 자세 조건은 사람마다 보정 사진(정면 3장 이상)으로 기준 자세를 만듭니다. 보정 사진은 지표에서 뺍니다. 효과는 보정 사진에도 똑같이 입힙니다(같은 카메라 조건).
+- 휴대폰 손 판정은 같은 사진의 키보드·마우스 영역만 봅니다(서버는 앞 프레임 위치를 이어 씀).
+- 규칙 값을 맞출 때 쓴 사진과 정확도를 잴 사진은 나눠야 수치가 부풀지 않습니다. 사진은 git에 올리지 않습니다.
+
 ## 환경 변수
 
 비밀은 환경 변수나 RunPod Secrets로만 넣습니다. `docker-compose.yml`의 `dev-key`는 로컬 개발 전용입니다.
@@ -248,7 +264,7 @@ python tools/replay/replay.py --api-key dev-key --photos <사진 폴더> --photo
 | --- | --- |
 | `src/pair_vision/` | `api`, `auth`, `session`, `pipeline`, `models`, `rules`, `evidence`, `health`, `metrics`, `config.py` |
 | `configs/` | 규칙(`rules.default.yaml`, `rules.local-cpu.yaml`)과 모델 lock |
-| `tools/` | `replay`(재생기, 수신기), `runpod`(기동 스크립트), `gpu_test`(GPU 합격 시험), `bench`(모델 비교), `capacity_sim`, `models` |
+| `tools/` | `replay`(재생기, 수신기), `runpod`(기동 스크립트), `gpu_test`(GPU 합격 시험), `bench`(모델 비교), `capacity_sim`, `models`, `eval`(정답 라벨 정확도와 효과 처리 강건성) |
 | `tests/` | 단위, 통합 시험 |
 | `docs/` | 측정용 사진 수집 가이드 |
 | `Dockerfile`, `Dockerfile.gpu` | CPU 이미지, RunPod용 GPU 이미지(`ghcr.io/kosamigo/pair-vision:gpu`, `main` push 때 자동 빌드) |
