@@ -19,7 +19,7 @@ from pathlib import Path
 
 from pair_vision.models.base import PHONE, Detection
 from pair_vision.models.batch import BatchBackend, Job, pad_bucket
-from pair_vision.models.postprocess import best_per_label
+from pair_vision.models.postprocess import best_per_label, extra_objects
 from pair_vision.models.real import RealDetector
 from pair_vision.rules.config import ModelRules
 
@@ -220,12 +220,12 @@ class RealBatchBackend(RealDetector, BatchBackend):
         hands = self._rtmw.hands_from(st["poses"][0], width, height)
         best = self._last_coco.get(f.key, {})  # 처리 중에 세션이 끝나(forget) 지워졌을 수 있다
         obj365 = st.get("obj365", [])
-        extra = [o for o in (*best.values(), *best_per_label(obj365).values()) if o.label not in ("keyboard", "mouse")]
+        extra = extra_objects(best, obj365, best["mouse"].box if "mouse" in best else None)
         return Detection(
             key=f.key, channel=f.channel, seq=f.seq, recv_ms=f.recv_ms,
             keyboard=best["keyboard"].box if "keyboard" in best else None,
             mouse=best["mouse"].box if "mouse" in best else None,
-            hands=tuple(hands[:2]), objects=tuple(extra), hand_count=len(hands),
+            hands=tuple(hands[:2]), objects=extra, hand_count=len(hands),
         )
 
 

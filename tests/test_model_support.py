@@ -16,7 +16,12 @@ from pair_vision.models.lock import (
     sha256_of,
     verify_lock,
 )
-from pair_vision.models.postprocess import best_per_label, box_in_image, merge_close_hands
+from pair_vision.models.postprocess import (
+    best_per_label,
+    box_in_image,
+    extra_objects,
+    merge_close_hands,
+)
 from pair_vision.models.real import RealDetector
 
 
@@ -88,3 +93,32 @@ def test_settings_models_env():
     )
     assert (s.detector, s.models_dir, s.verify_models) == ("real", "/m", False)
     assert Settings.from_env({"VISION_API_KEY": "k"}).models_dir == "models"
+
+
+MOUSE = Box(0.70, 0.22, 0.80, 0.30)
+PAD_TABLET = ObjectDet("tablet", 0.53, Box(0.63, 0.18, 0.96, 0.38))  # 마우스패드: 마우스를 품고 있다
+REAL_TABLET = ObjectDet("tablet", 0.40, Box(0.10, 0.30, 0.45, 0.55))
+
+
+def test_extra_objects_drops_tablet_containing_mouse() -> None:
+    coco = {"mouse": ObjectDet("mouse", 0.9, MOUSE), "note": ObjectDet("note", 0.5, Box(0.1, 0.6, 0.3, 0.8))}
+
+    labels = [o.label for o in extra_objects(coco, [PAD_TABLET], MOUSE)]
+
+    assert labels == ["note"]
+
+
+def test_extra_objects_keeps_lower_real_tablet_when_mouse_pad_scores_higher() -> None:
+    found = extra_objects({}, [PAD_TABLET, REAL_TABLET], MOUSE)
+
+    assert found == (REAL_TABLET,)
+
+
+def test_extra_objects_keeps_tablet_when_no_mouse() -> None:
+    assert extra_objects({}, [PAD_TABLET], None) == (PAD_TABLET,)
+
+
+def test_extra_objects_keeps_smartwatch_over_mouse() -> None:
+    watch = ObjectDet("smartwatch", 0.7, Box(0.65, 0.2, 0.85, 0.35))
+
+    assert extra_objects({}, [watch], MOUSE) == (watch,)

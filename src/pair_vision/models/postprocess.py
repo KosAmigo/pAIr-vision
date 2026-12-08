@@ -81,3 +81,20 @@ def best_per_label(objects: Iterable[ObjectDet]) -> dict[str, ObjectDet]:
         if obj.label not in best or obj.score > best[obj.label].score:
             best[obj.label] = obj
     return best
+
+
+# 마우스를 품은 태블릿 상자는 마우스패드다(2026-12-08 사진 측정: 오탐 11건 모두 마우스 중심을 품었고 점수 0.31~0.53,
+# 진짜 태블릿 11건은 하나도 품지 않았다). 기준값을 올리면 낮게 나오는 진짜 태블릿(0.32)까지 놓쳐서 위치로 거른다.
+MOUSE_PAD_LABELS = frozenset({"tablet"})
+
+
+def _is_mouse_pad(obj: ObjectDet, mouse: Box | None) -> bool:
+    if mouse is None or obj.label not in MOUSE_PAD_LABELS:
+        return False
+    return obj.box.contains((mouse.x0 + mouse.x1) / 2, (mouse.y0 + mouse.y1) / 2)
+
+
+def extra_objects(coco_best: dict[str, ObjectDet], obj365: Iterable[ObjectDet], mouse: Box | None) -> tuple[ObjectDet, ...]:
+    """키보드·마우스 외에 Detection.objects 로 넘길 물체. 마우스패드로 보이는 태블릿은 라벨별 최고점을 고르기 전에 뺀다."""
+    kept = best_per_label(o for o in obj365 if not _is_mouse_pad(o, mouse))
+    return tuple(o for o in (*coco_best.values(), *kept.values()) if o.label not in ("keyboard", "mouse"))

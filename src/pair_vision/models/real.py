@@ -29,6 +29,7 @@ from pair_vision.models.postprocess import (
     RTMW_POSE_FILE,
     OBJ365_LABELS,
     best_per_label,
+    extra_objects,
     box_in_image,
     merge_close_hands,
 )
@@ -197,13 +198,13 @@ class RealDetector(Detector):
             obj365 = self._detect_obj365(image)
             self._obj365_cadence.mark(frame.key, frame.recv_ms)  # 성공했을 때만 갱신
             self._timed("obj365", t)
-        extra = [o for o in (*best.values(), *best_per_label(obj365).values()) if o.label not in ("keyboard", "mouse")]
+        extra = extra_objects(best, obj365, best["mouse"].box if "mouse" in best else None)
         return Detection(
             key=frame.key, channel=frame.channel, seq=frame.seq, recv_ms=frame.recv_ms,
             keyboard=best["keyboard"].box if "keyboard" in best else None,
             mouse=best["mouse"].box if "mouse" in best else None,
             hands=tuple(hands[:2]),
-            objects=tuple(extra),
+            objects=extra,
             hand_count=len(hands),
         )
 
