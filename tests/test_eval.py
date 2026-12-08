@@ -247,3 +247,17 @@ def _profile():
     from pair_vision.rules.config import Profile
 
     return Profile(name="default")
+
+
+def test_phone_prediction_uses_configured_min_points():
+    from dataclasses import replace
+
+    from pair_vision.rules.config import HandRules, Profile
+
+    mouse = Box(0.73, 0.40, 0.87, 0.46)
+    hand = HandDet("right", 0.95, 0.43, points=((0.80, 0.42), (0.82, 0.43), (0.84, 0.44)))  # 손바닥은 마우스 뒤, 손가락 3점은 위
+    items = [img("p", "phone")]
+    dets = {Path("p"): Detection("k", "phone", 0, 0, mouse=mouse, hands=(hand,))}
+    assert predict_labels(items, dets, _profile())[0][Path("p")] == {"hand_out_one"}  # 안 1 + 안 보이는 손 1
+    strict = Profile(name="default", hands=replace(HandRules(), min_points_in_area=4))
+    assert predict_labels(items, dets, strict)[0][Path("p")] == {"hands_out"}

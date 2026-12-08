@@ -53,7 +53,7 @@ def _webcam(det: Detection, baseline: WebcamBaseline | None, profile: Profile) -
 
 def _phone(det: Detection, profile: Profile, hands: HandRuleEngine) -> frozenset[str]:
     area = [b for b in (det.keyboard, det.mouse) if b is not None]
-    state = hands.classify(to_hand_frame(det, area, profile.hands.area_margin))
+    state = hands.classify(to_hand_frame(det, area, profile.hands.area_margin, profile.hands.min_points_in_area))
     labels = {HAND_LABEL[state]} if state in HAND_LABEL else set()
     labels |= {o.label for o in det.objects if o.label in PHONE_OBJECTS}
     return frozenset(labels)
