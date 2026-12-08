@@ -46,3 +46,28 @@ def test_rtmw_only_people_with_a_face_and_webcam_features_carry_faces():
     assert f.face_count == 2 and len(f.faces) == 2
     none = webcam_from_keypoints([k2], [s2], W, H, face_threshold=0.5, yaw_scale=0.55, pitch_scale=1.0)
     assert none.faces == ()
+
+
+def _shrink_face(kps, cx, scale):
+    """얼굴 68점을 (cx, 130) 중심으로 scale 배 줄이고 어깨(5·6)를 그 아래에 둔다. 뒷사람 흉내."""
+    out = kps.copy()
+    face = out[23:91]
+    center = face.mean(axis=0)
+    out[23:91] = (face - center) * scale + np.array([cx, 130])
+    out[5], out[6] = (cx - 40 * scale, 220), (cx + 40 * scale, 220)
+    return out
+
+
+def test_main_person_is_the_largest_face_not_the_highest_score():
+    # 응시자(가까워서 얼굴이 크다)보다 뒷사람(작은 얼굴)의 얼굴 점수가 조금 높아도 어깨는 응시자 것을 쓴다
+    k_near, s_near = rtmw_person(face_score=0.95)
+    k_near[5], k_near[6] = (130, 260), (270, 260)
+    s_near[5] = s_near[6] = 0.9
+    k_far, s_far = rtmw_person(face_score=0.99)
+    k_far = _shrink_face(k_far, 340, 0.5)
+    s_far[5] = s_far[6] = 0.9
+
+    f = webcam_from_keypoints([k_far, k_near], [s_far, s_near], W, H, face_threshold=0.5, yaw_scale=0.55, pitch_scale=1.0)
+
+    assert f.face_count == 2
+    assert f.shoulders.cx == pytest.approx(200 / W)
