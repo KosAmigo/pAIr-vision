@@ -25,6 +25,9 @@ real = [
     "scipy>=1.11",  # tools/bench 의 OWLv2 비교·기준 전처리용(서버 모델은 2026-12-03 부터 OWLv2 를 쓰지 않는다)
 ]
 
+# 정확도 측정 도구(tools/eval)의 사진 효과 처리. 실제 모델로 재려면 real 도 함께 설치한다.
+eval = ["pillow>=10", "numpy>=1.26"]
+
 # 예전 방식(CPU 전용) 백엔드: models.vision_backend: mediapipe 일 때만 필요
 mediapipe = ["mediapipe>=0.10"]
 
