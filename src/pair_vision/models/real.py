@@ -322,5 +322,6 @@ class RealDetector(Detector):
         for lms, handed in zip(result.hand_landmarks, result.handedness, strict=True):
             x = (lms[0].x + lms[9].x) / 2  # 손목(0)과 손바닥 중심(9)의 중점
             y = (lms[0].y + lms[9].y) / 2
-            hands.append(HandDet(handed[0].category_name.lower(), x, y, float(handed[0].score)))
+            points = tuple((lm.x, lm.y) for lm in lms)  # MediaPipe 는 점별 점수가 없어 21점 모두
+            hands.append(HandDet(handed[0].category_name.lower(), x, y, float(handed[0].score), points))
         return merge_close_hands(hands, self._rules.hand_merge_distance)

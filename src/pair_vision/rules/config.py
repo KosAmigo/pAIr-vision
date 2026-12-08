@@ -19,6 +19,9 @@ class HandRules:
     cooldown_ms: int = 10000
     unseen_hand_counts_as_out: bool = True
     area_margin: float = 0.05
+    # 손바닥 점이 여유 안에 없어도, 손 점이 키보드·마우스 상자(여유 없이) 안에 이만큼 있으면 안(마우스를 쥔 손).
+    # 2026-12-08 책상 사진 8장: 1점은 키보드 옆에 둔 손이 안으로 잡혔고 5점은 마우스 손을 놓쳤다. 실측 전 시작값.
+    min_points_in_area: int = 3
 
 
 @dataclass(frozen=True)
@@ -140,6 +143,12 @@ def _positive(section: str, key: str, value: object) -> int:
     return value
 
 
+def _min_points(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise ValueError(f"규칙 설정 hands.min_points_in_area 는 1 이상의 정수여야 합니다: {value!r}")
+    return value
+
+
 def _parse_profile(name: str, raw: Mapping) -> Profile:
     hands_raw = raw.get("hands", {}) or {}
     check_raw = raw.get("check", {}) or {}
@@ -153,6 +162,7 @@ def _parse_profile(name: str, raw: Mapping) -> Profile:
             hands_raw.get("unseen_hand_counts_as_out", defaults_h.unseen_hand_counts_as_out)
         ),
         area_margin=float(hands_raw.get("area_margin", defaults_h.area_margin)),
+        min_points_in_area=_min_points(hands_raw.get("min_points_in_area", defaults_h.min_points_in_area)),
     )
     check = CheckRules(
         pass_hold_ms=_positive("check", "pass_hold_ms", check_raw.get("pass_hold_ms", defaults_c.pass_hold_ms)),

@@ -20,6 +20,7 @@ FACE_START, FACE_END = 23, 91
 L_SHOULDER, R_SHOULDER = 5, 6
 L_EAR, R_EAR = 3, 4  # COCO 몸 키포인트의 귀(왼/오른은 사람 기준)
 VISIBLE = 0.5
+HAND_POINT_MIN_SCORE = 0.3  # 손 영역 판정에 쓰는 손 점의 최소 점수(이보다 낮은 점은 엉뚱한 곳에 찍힐 수 있어 뺀다)
 
 # 머리 각도 계산에 쓰는 얼굴 6점(iBUG 68점 번호): 코끝 30, 턱 8, 눈 바깥 끝 36·45, 입 끝 48·54.
 FACE_PNP_IDX = (30, 8, 36, 45, 48, 54)
@@ -32,7 +33,8 @@ FACE_MODEL_3D = np.array(
 def hands_from_keypoints(
     kps: np.ndarray, scores: np.ndarray, width: int, height: int, threshold: float
 ) -> list[HandDet]:
-    """손 21점의 평균 점수가 기준값 이상인 손만 낸다. 위치 = 손목(0)과 가운뎃손가락 시작(9)의 중점(프레임 비율). 점수 내림차순."""
+    """손 21점의 평균 점수가 기준값 이상인 손만 낸다. 위치 = 손목(0)과 가운뎃손가락 시작(9)의 중점(프레임 비율). 점수 내림차순.
+    points 에는 점수가 HAND_POINT_MIN_SCORE 이상인 손 점만 담는다(영역 판정용)."""
     hands: list[HandDet] = []
     for side, start in (("left", LEFT_HAND), ("right", RIGHT_HAND)):
         score = float(np.mean(scores[start : start + 21]))
@@ -41,7 +43,12 @@ def hands_from_keypoints(
         wrist, mcp = kps[start], kps[start + 9]
         x = float((wrist[0] + mcp[0]) / 2) / width
         y = float((wrist[1] + mcp[1]) / 2) / height
-        hands.append(HandDet(side, x, y, score))
+        points = tuple(
+            (float(kps[i][0]) / width, float(kps[i][1]) / height)
+            for i in range(start, start + 21)
+            if scores[i] >= HAND_POINT_MIN_SCORE
+        )
+        hands.append(HandDet(side, x, y, score, points))
     return sorted(hands, key=lambda h: h.score, reverse=True)
 
 

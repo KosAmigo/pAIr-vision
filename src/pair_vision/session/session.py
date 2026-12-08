@@ -45,7 +45,7 @@ class Session:
         self.webcam_rules = ObjectRuleEngine(profile.webcam.rules, WEBCAM_EVENT_TYPES, with_boxes=False)
         self._webcam: WebcamConditionTracker | None = None  # 보정이 끝나면 기준 자세로 만든다
         self._calib_samples: list[WebcamFeatures] = []
-        self.checker = CheckEvaluator(profile.check, profile.hands.area_margin)
+        self.checker = CheckEvaluator(profile.check, profile.hands.area_margin, profile.hands.min_points_in_area)
         self.origin_ms: int | None = None  # 첫 휴대폰 프레임 recvMs (가짜 시나리오 기준점)
         self.last_recv_ms: int | None = None
         self.last_frame_mono: dict[str, float] = {}
@@ -143,7 +143,7 @@ class Session:
         self._keyboard = det.keyboard or self._keyboard
         self._mouse = det.mouse or self._mouse
         area = [b for b in (self._keyboard, self._mouse) if b is not None]
-        frame = to_hand_frame(det, area, self.profile.hands.area_margin)
+        frame = to_hand_frame(det, area, self.profile.hands.area_margin, self.profile.hands.min_points_in_area)
         events = self.engine.feed(frame)
         events += self.objects.feed(det.recv_ms, self._present_objects(det), self._present_boxes(det))
         return SessionOutput(events=events)
