@@ -1,6 +1,6 @@
 # 규칙 값 (계약 §9, 모두 임시값 — 실측 M1~M6 뒤 조정). 배포 없이 이 파일만 바꿔 쓴다.
 # 이벤트의 rulesVersion 에는 아래 version 이 그대로 기록된다. 값을 바꾸면 version 도 올린다.
-version: "2026-12-08.3"   # 웹캠 각도 기준 낮춤(yaw 20, 위 8, 아래 15). .2: 손 영역 판정: 손 점 3개 이상이 키보드·마우스 상자 안이면 안(마우스 쥔 손). .1: 웹캠 흔들림 줄이기
+version: "2026-12-08.4"   # 빈 의자 얼굴 오탐: face_threshold 0.5→0.8. .3: 웹캠 각도 기준 낮춤(yaw 20, 위 8, 아래 15). .2: 손 영역 판정: 손 점 3개 이상이 키보드·마우스 상자 안이면 안(마우스 쥔 손). .1: 웹캠 흔들림 줄이기
 
 profiles:
   default:
@@ -70,7 +70,7 @@ models:
   max_hands: 4
   hand_merge_distance: 0.06  # 이보다 가까운 손은 하나로 합침(프레임 비율, 임시값)
   vision_backend: rtmw       # 얼굴·손·몸: rtmw(GPU) 또는 mediapipe(CPU, 예전 방식)
-  face_threshold: 0.5        # RTMW 얼굴 점 평균 점수 기준
+  face_threshold: 0.8        # RTMW 얼굴 점 평균 점수 기준. 2026-12-08 사진 측정: 진짜 얼굴 0.98~1.06, 빈 의자(사람 상자 없이 화면 전체로 돌린 경우) 0.57~0.62
   yaw_scale: 0.55            # RTMW 머리 좌우 각도 보정(본인 사진 10장 기준 임시값)
   pitch_scale: 1.0
   fp16: true                 # D-FINE(COCO·Objects365) 혼합 정밀도 autocast(GPU 일 때만, CPU 는 항상 fp32)
