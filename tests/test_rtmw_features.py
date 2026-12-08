@@ -129,7 +129,7 @@ def test_webcam_without_face_or_person():
 def test_rtmw_config_defaults_and_validation():
     base = {"version": "v", "profiles": {"default": {}}}
     m = parse_rules(base).models
-    assert (m.vision_backend, m.face_threshold, m.yaw_scale, m.pitch_scale) == ("rtmw", 0.5, 0.55, 1.0)
+    assert (m.vision_backend, m.face_threshold, m.yaw_scale, m.pitch_scale) == ("rtmw", 0.8, 0.55, 1.0)
     assert parse_rules({**base, "models": {"vision_backend": "mediapipe"}}).models.vision_backend == "mediapipe"
     with pytest.raises(ValueError, match="vision_backend"):
         parse_rules({**base, "models": {"vision_backend": "yolo"}})

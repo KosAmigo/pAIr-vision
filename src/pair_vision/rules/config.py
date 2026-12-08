@@ -117,7 +117,7 @@ class ModelRules:
     hand_merge_distance: float = 0.06  # 이보다 가까운 두 손은 하나로(프레임 비율, 점수 높은 쪽 유지)
     # 얼굴·손·몸 모델: "rtmw"(GPU, 기본) 또는 "mediapipe"(CPU 전용, 예전 방식)
     vision_backend: str = "rtmw"
-    face_threshold: float = 0.5  # RTMW: 얼굴 점 68개의 평균 점수가 이 값 이상이면 얼굴로 센다
+    face_threshold: float = 0.8  # RTMW: 얼굴 점 68개의 평균 점수가 이 값 이상이면 얼굴로 센다(빈 의자 0.57~0.62, 진짜 얼굴 0.98 이상)
     yaw_scale: float = 0.55  # RTMW 6점 모델의 yaw 는 실제보다 2배쯤 크게 나오고 흔들려 줄인다(본인 사진 10장 기준, 다른 사람으로 재확인 필요)
     pitch_scale: float = 1.0
     # 묶음 추론 엔진(VISION_BATCH=1)·단일 경로 공통. 검출 수치에 작게나마 영향이 있어 규칙 파일(rulesVersion)로 추적한다.
