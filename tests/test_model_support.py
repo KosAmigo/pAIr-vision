@@ -17,6 +17,7 @@ from pair_vision.models.lock import (
     verify_lock,
 )
 from pair_vision.models.postprocess import (
+    best_objects,
     best_per_label,
     box_in_image,
     extra_objects,
@@ -122,3 +123,21 @@ def test_extra_objects_keeps_smartwatch_over_mouse() -> None:
     watch = ObjectDet("smartwatch", 0.7, Box(0.65, 0.2, 0.85, 0.35))
 
     assert extra_objects({}, [watch], MOUSE) == (watch,)
+
+
+def test_best_objects_drops_note_on_mouse_pad_and_keeps_lower_real_note() -> None:
+    # COCO 결과: 마우스, 마우스패드를 노트(book)로 본 상자(마우스를 품음), 진짜 노트(점수는 더 낮음)
+    mouse = ObjectDet("mouse", 0.9, MOUSE)
+    pad_note = ObjectDet("note", 0.45, Box(0.63, 0.18, 0.96, 0.38))
+    real_note = ObjectDet("note", 0.35, Box(0.0, 0.68, 0.35, 0.95))
+
+    best = best_objects([mouse, pad_note, real_note])
+
+    assert best["note"] == real_note
+    assert best["mouse"] == mouse
+
+
+def test_best_objects_without_mouse_keeps_everything() -> None:
+    pad_note = ObjectDet("note", 0.45, Box(0.63, 0.18, 0.96, 0.38))
+
+    assert best_objects([pad_note]) == {"note": pad_note}

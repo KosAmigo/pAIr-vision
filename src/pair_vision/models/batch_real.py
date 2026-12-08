@@ -19,7 +19,7 @@ from pathlib import Path
 
 from pair_vision.models.base import PHONE, Detection
 from pair_vision.models.batch import BatchBackend, Job, pad_bucket
-from pair_vision.models.postprocess import best_per_label, extra_objects
+from pair_vision.models.postprocess import best_objects, extra_objects
 from pair_vision.models.real import RealDetector
 from pair_vision.rules.config import ModelRules
 
@@ -153,7 +153,7 @@ class RealBatchBackend(RealDetector, BatchBackend):
         elif stage == "dfine":
             results = self.coco_batch(self._dfine_inputs(jobs), [j.state["size"] for j in jobs])
             for job, found in zip(jobs, results, strict=True):
-                self._last_coco[job.frame.key] = best_per_label(found)
+                self._last_coco[job.frame.key] = best_objects(found)
                 self._coco_cadence.mark(job.frame.key, job.frame.recv_ms)
         elif stage == "obj365":
             results = self.obj365_batch(self._dfine_inputs(jobs), [j.state["size"] for j in jobs])
