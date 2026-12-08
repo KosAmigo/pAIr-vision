@@ -112,7 +112,7 @@ def test_config_defaults_and_validation(rules):
     assert (p.objects["smartwatch"].min_ms, p.objects["smartwatch"].gap_ms) == (15000, 9000)
     assert p.check.smartwatch_hold_ms == 9000
     assert (rules.models.tablet_threshold, rules.models.smartwatch_threshold, rules.models.phone_threshold) == (0.3, 0.5, 0.25)
-    assert rules.version == "2026-12-03.1"
+    assert rules.version == "2026-12-08.1"
     assert rules.models.hand_threshold == 0.5 and rules.models.max_hands == 4
     base = {"version": "v", "profiles": {"default": {}}}
     with pytest.raises(ValueError, match="gap_ms"):
@@ -224,3 +224,71 @@ def test_callback_body_carries_boxes(rules):
     body = build_callback_event("K" * 22, ev, rules.version)
     assert body["detail"]["boxes"][0] == {
         "recvMs": 1_764_000_000_000, "x0": 0.1, "y0": 0.2, "x1": 0.3, "y1": 0.4, "score": 0.8}
+
+
+# --- min_ratio: 구간 안 '맞은 프레임 비율' (웹캠 규칙용. 물체 규칙은 None 이라 예전 그대로) ---
+
+RATIO_RULE = ObjectRule(min_ms=2000, gap_ms=2500, cooldown_ms=8000, min_ratio=0.8)
+
+
+def ratio_engine():
+    return ObjectRuleEngine({"tablet": RATIO_RULE})
+
+
+def test_flicker_does_not_fire_when_ratio_rule_is_set():
+    # 1초 간격으로 맞음·안 맞음이 번갈아 오면 끊김 허용(2.5초) 안이라도 비율 50% 라 이벤트가 아니다
+    e = ratio_engine()
+    out = []
+    for k in range(12):
+        out += e.feed(k * 1000, {"tablet": 1.0} if k % 2 == 0 else {})
+    assert out == []
+
+
+def test_flicker_still_counts_without_ratio_rule():
+    # 물체 규칙(min_ratio 없음)은 예전처럼 안 보인 프레임을 세지 않는다(주기 검출 모델용)
+    e = ObjectRuleEngine({"tablet": ObjectRule(min_ms=2000, gap_ms=2500, cooldown_ms=8000)})
+    out = []
+    for k in range(5):
+        out += e.feed(k * 1000, {"tablet": 1.0} if k % 2 == 0 else {})
+    assert [v.type for v in out] == ["TABLET"]
+
+
+def test_sustained_condition_fires_and_one_miss_in_long_run_is_tolerated():
+    e = ratio_engine()
+    out = []
+    for k in range(5):  # 0~4초 계속 맞음 -> 2초에 이벤트
+        out += e.feed(k * 1000, {"tablet": 1.0})
+    assert [(v.type, v.final, v.duration_ms) for v in out] == [("TABLET", False, 2000)]
+    e2 = ratio_engine()
+    out2 = []
+    for k, seen in enumerate([1, 1, 1, 1, 0, 1]):  # 4장 맞고 1장 놓침(80%) -> 같은 구간으로 이어 센다
+        out2 += e2.feed(k * 1000, {"tablet": 1.0} if seen else {})
+    assert [v.duration_ms for v in out2] == [2000]
+
+
+def test_miss_at_start_discards_run_and_count_restarts():
+    e = ratio_engine()
+    out = []
+    for k, seen in enumerate([1, 0, 1, 1, 1]):  # 0초 맞음, 1초 놓침 -> 버림. 2초부터 다시 세어 4초에 이벤트
+        out += e.feed(k * 1000, {"tablet": 1.0} if seen else {})
+    assert [(v.started_at_ms, v.duration_ms) for v in out] == [(2000, 2000)]
+
+
+def test_unknown_frames_are_neither_seen_nor_missed():
+    e = ratio_engine()
+    out = []
+    out += e.feed(0, {"tablet": 1.0})
+    out += e.feed(1000, {}, unknown={"tablet"})  # 판정 불가 프레임: 비율에 넣지 않는다
+    out += e.feed(2000, {"tablet": 1.0})
+    assert [(v.started_at_ms, v.duration_ms) for v in out] == [(0, 2000)]
+
+
+def test_emitted_event_ends_by_gap_not_by_single_miss():
+    e = ratio_engine()
+    out = []
+    for k in range(3):
+        out += e.feed(k * 1000, {"tablet": 1.0})
+    out += e.feed(3000, {})  # 이벤트가 난 뒤 한 장 놓침 -> 아직 끝나지 않는다
+    assert [v.final for v in out] == [False]
+    out += e.feed(6000, {})  # 마지막으로 맞은 2초 + 끊김 허용 2.5초를 넘김 -> final
+    assert [v.final for v in out] == [False, True]

@@ -17,6 +17,7 @@ from pair_vision.models.webcam_features import (
 from pair_vision.rules.config import parse_rules
 from pair_vision.rules.webcam import (
     WebcamBaseline,
+    WebcamConditionTracker,
     WebcamThresholds,
     angle_diff,
     build_baseline,
@@ -62,7 +63,6 @@ def test_front_pose_has_no_active_condition():
         ({"shoulders": Shoulders(0.7, 0.7, 0.4)}, "torso_shift"),
         ({"shoulders": Shoulders(0.5, 0.7, 0.2, tilt_deg=8.0)}, "torso_turn"),  # 얼굴 크기는 그대로, 어깨만 절반 + 기울기 변화
         ({"shoulders": Shoulders(0.5, 0.7, 0.6, tilt_deg=-8.0)}, "torso_turn"),
-        ({"shoulders": None}, "torso_shift"),
     ],
 )
 def test_each_condition_triggers(over, label):
@@ -265,3 +265,86 @@ def test_webcam_rule_config_validation():
     with pytest.raises(ValueError, match="yaw_deg"):
         parse_rules({"version": "v", "profiles": {"default": {"webcam": {"thresholds": {"yaw_deg": 0}}}}})
     assert parse_rules(base).profile("default").webcam.rules["head_down"].min_ms == 5000
+
+
+def test_missing_shoulders_are_unknown_not_torso_shift():
+    # 포즈 모델이 어깨를 한 장 놓친 것은 '몸 이동'이 아니라 판정 불가다
+    cond = webcam_conditions(feat(shoulders=None), BASE, T)
+    assert "torso_shift" not in cond and "torso_turn" not in cond
+
+
+def tracker(**over):
+    kw = {"smooth_frames": 3, "release_ratio": 0.8, **over}
+    return WebcamConditionTracker(BASE, T, **kw)
+
+
+def test_single_spike_frame_is_smoothed_out():
+    tr = tracker()
+    assert tr.update(feat())["head_turn"] is False
+    assert tr.update(feat())["head_turn"] is False
+    assert tr.update(feat(yaw=60.0))["head_turn"] is False  # 3장 중앙값은 정면
+    assert tr.update(feat())["head_turn"] is False
+
+
+def test_sustained_turn_activates_after_median_moves():
+    tr = tracker()
+    tr.update(feat())
+    assert tr.update(feat(yaw=40.0))["head_turn"] is False  # [0, 38] 중앙값 19도
+    assert tr.update(feat(yaw=40.0))["head_turn"] is True
+
+
+def test_hysteresis_keeps_active_until_below_release_threshold():
+    # 켜는 기준 25도, 끄는 기준 25 x 0.8 = 20도 (기준 자세 yaw 2도 대비 차이)
+    tr = tracker(smooth_frames=1)
+    assert tr.update(feat(yaw=2.0 + 22))["head_turn"] is False  # 꺼져 있으면 22도로는 안 켜진다
+    assert tr.update(feat(yaw=2.0 + 30))["head_turn"] is True
+    assert tr.update(feat(yaw=2.0 + 22))["head_turn"] is True  # 켜져 있으면 20도 아래로 내려와야 꺼진다
+    assert tr.update(feat(yaw=2.0 + 18))["head_turn"] is False
+
+
+def test_history_resets_when_face_disappears():
+    tr = tracker()
+    tr.update(feat(yaw=60.0))
+    tr.update(feat(yaw=60.0))
+    cond = tr.update(feat(face_count=0, yaw=None, pitch=None))
+    assert "head_turn" not in cond
+    assert tr.update(feat())["head_turn"] is False  # 얼굴 없기 전 값은 다시 쓰지 않는다
+
+
+def test_tracker_matches_pure_conditions_without_smoothing_or_hysteresis():
+    tr = tracker(smooth_frames=1, release_ratio=1.0)
+    for f in (feat(), feat(yaw=40.0), feat(pitch=40.0), feat(shoulders=Shoulders(0.7, 0.7, 0.4)), feat(face_count=2)):
+        assert tr.update(f) == webcam_conditions(f, BASE, T)
+
+
+def test_session_flicker_between_front_and_turn_makes_no_event(rules):
+    # 정면과 고개 돌림이 1초씩 번갈아 오면(모델 흔들림) 예전엔 HEAD_TURN 이 났다
+    s = exam(rules)
+    t = calibrate(s)
+    events = []
+    for k in range(20):
+        events += s.on_detection(det(t + k * 1000, "HEAD_TURN" if k % 2 else "FRONT")).events
+    assert events == []
+
+
+def test_session_missing_shoulders_make_no_torso_event(rules):
+    s = exam(rules)
+    t = calibrate(s)
+    events = []
+    for k in range(10):
+        events += s.on_detection(det(t + k * 1000, "NO_SHOULDERS")).events
+    assert events == []
+
+
+def test_webcam_stability_config_validation():
+    def parse(webcam):
+        return parse_rules({"version": "v", "profiles": {"default": {"webcam": webcam}}}).profile("default").webcam
+
+    d = parse({})
+    assert (d.smooth_frames, d.release_ratio, d.min_ratio) == (3, 0.8, 0.8)
+    assert all(r.min_ratio == 0.8 for r in d.rules.values())
+    assert parse({"min_ratio": 0.6}).rules["head_turn"].min_ratio == 0.6
+    for bad in ({"smooth_frames": 0}, {"smooth_frames": 1.5}, {"release_ratio": 0}, {"release_ratio": 1.2},
+                {"min_ratio": 0}, {"min_ratio": 1.5}):
+        with pytest.raises(ValueError, match=next(iter(bad))):
+            parse(bad)

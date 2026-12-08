@@ -29,6 +29,9 @@ class ObjectRule:
     gap_ms: int  # 안 보여도 이 시간까지는 같은 상태로 이어 센다(주기 검출 모델이면 주기의 2배 이상이어야 한다)
     cooldown_ms: int  # 이벤트가 끝난 시점부터 재발 최소 간격
     shadow: bool = False  # true 면 콜백을 보내지 않고 지표·로그에만 남긴다(그림자 모드)
+    # 구간 안에서 '맞음' 프레임 비율의 하한(웹캠 규칙용). None 이면 안 보인 프레임을 세지 않는다(주기 검출 물체 규칙).
+    # 값이 있으면 '안 맞음' 프레임도 세어, 이벤트가 나기 전 비율이 이 값 아래로 떨어지면 그 구간을 버리고 다시 센다.
+    min_ratio: float | None = None
 
 
 # 설계 문서에 값이 없어 보수적으로 둔 시작값(실측 전 임시). 근거는 README "가정한 값".
@@ -67,6 +70,10 @@ class WebcamRules:
         default_factory=lambda: {k: v for k, v in DEFAULT_WEBCAM_RULES.items() if k not in DISABLED_WEBCAM_RULES}
     )
     calibration_min_samples: int = 3  # 프론트는 5. 초당 1장 x 3초 보정이면 4장쯤 모인다
+    # 흔들림 줄이기(2026-12-08): 기준선 근처에서 깜빡이며 고개·몸 돌림이 쉽게 나던 문제. 모두 실측 전 시작값.
+    smooth_frames: int = 3  # 각도·어깨 값은 최근 N장 중앙값으로 판정(한 장 튐 무시)
+    release_ratio: float = 0.8  # 켜진 조건은 임계값 x 이 비율 아래로 내려와야 꺼진다(켜는·끄는 기준 분리)
+    min_ratio: float = 0.8  # 이벤트 구간 안에서 조건이 맞은 프레임 비율 하한(ObjectRule.min_ratio 로 들어간다)
 
 
 @dataclass(frozen=True)
@@ -180,6 +187,12 @@ def _parse_objects(raw: Mapping) -> dict[str, ObjectRule]:
 
 
 def _parse_webcam(raw: Mapping) -> WebcamRules:
+    dw = WebcamRules()
+    smooth_frames = raw.get("smooth_frames", dw.smooth_frames)
+    if not isinstance(smooth_frames, int) or isinstance(smooth_frames, bool) or smooth_frames < 1:
+        raise ValueError(f"규칙 설정 webcam.smooth_frames 는 1 이상의 정수여야 합니다: {smooth_frames!r}")
+    release_ratio = _score("webcam", "release_ratio", raw.get("release_ratio", dw.release_ratio))
+    min_ratio = _score("webcam", "min_ratio", raw.get("min_ratio", dw.min_ratio))
     d = WebcamThresholds()
     th_raw = raw.get("thresholds", {}) or {}
     unknown = set(th_raw) - set(vars(d))
@@ -205,11 +218,15 @@ def _parse_webcam(raw: Mapping) -> WebcamRules:
             min_ms=_positive(section, "min_ms", item.get("min_ms", default_rule.min_ms)),
             gap_ms=_positive(section, "gap_ms", item.get("gap_ms", default_rule.gap_ms)),
             cooldown_ms=_positive(section, "cooldown_ms", item.get("cooldown_ms", default_rule.cooldown_ms)),
+            min_ratio=min_ratio,
         )
     return WebcamRules(
         thresholds=WebcamThresholds(**values),
         rules=rules,
         calibration_min_samples=_positive("webcam", "calibration_min_samples", raw.get("calibration_min_samples", 3)),
+        smooth_frames=smooth_frames,
+        release_ratio=release_ratio,
+        min_ratio=min_ratio,
     )
 
 
