@@ -141,6 +141,22 @@ def faces_from_keypoints(
     return tuple(f for f in faces if f is not None)[:MAX_FACES]
 
 
+def _face_width(kps: np.ndarray) -> float:
+    xs = kps[FACE_START:FACE_END, 0]
+    return float(xs.max() - xs.min())
+
+
+def _main_person(persons_kps: Sequence[np.ndarray], face_scores: Sequence[float], face_threshold: float) -> int:
+    """각도·어깨를 잴 사람(응시자). 얼굴로 센 사람 중 얼굴이 가장 큰(카메라에 가장 가까운) 사람.
+
+    얼굴 점수는 사람이 잘 보이면 1.0 근처로 비슷해서, 점수로 고르면 뒷사람(1.06)이 응시자(1.04)를 이겨
+    뒷사람 어깨로 몸 이동이 났다(2026-12-08 사진 측정). 얼굴로 센 사람이 없으면 점수가 가장 높은 사람."""
+    counted = [i for i, s in enumerate(face_scores) if s >= face_threshold]
+    if not counted:
+        return int(np.argmax(face_scores))
+    return max(counted, key=lambda i: _face_width(persons_kps[i]))
+
+
 def webcam_from_keypoints(
     persons_kps: Sequence[np.ndarray],
     persons_scores: Sequence[np.ndarray],
@@ -151,7 +167,7 @@ def webcam_from_keypoints(
     yaw_scale: float,
     pitch_scale: float,
 ) -> WebcamFeatures:
-    """사람별 키포인트 -> 웹캠 특징값. 얼굴 수 = 얼굴 점수가 기준값 이상인 사람 수. 각도·어깨는 얼굴이 가장 확실한 사람 기준."""
+    """사람별 키포인트 -> 웹캠 특징값. 얼굴 수 = 얼굴 점수가 기준값 이상인 사람 수. 각도·어깨는 얼굴이 가장 큰 사람(응시자) 기준."""
     face_scores = [face_score(s) for s in persons_scores]
     count = sum(1 for s in face_scores if s >= face_threshold)
     if not persons_kps:
@@ -160,7 +176,7 @@ def webcam_from_keypoints(
         persons_kps, persons_scores, width, height,
         face_threshold=face_threshold, yaw_scale=yaw_scale, pitch_scale=pitch_scale,
     )
-    main = int(np.argmax(face_scores))
+    main = _main_person(persons_kps, face_scores, face_threshold)
     shoulders = shoulders_from_keypoints(persons_kps[main], persons_scores[main], width, height)
     if count == 0:
         return WebcamFeatures(face_count=0, shoulders=shoulders)
