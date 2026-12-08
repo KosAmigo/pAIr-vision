@@ -10,6 +10,8 @@ import yaml
 
 from pair_vision.rules.webcam import WEBCAM_EVENT_TYPES, WebcamThresholds
 
+MAX_MARGIN = 0.5  # 상자 여유가 프레임 절반을 넘으면 사실상 화면 전체라 설정 실수로 본다
+
 
 @dataclass(frozen=True)
 class HandRules:
@@ -22,6 +24,9 @@ class HandRules:
     # 손바닥 점이 여유 안에 없어도, 손 점이 키보드·마우스 상자(여유 없이) 안에 이만큼 있으면 안(마우스를 쥔 손).
     # 2026-12-08 책상 사진 8장: 1점은 키보드 옆에 둔 손이 안으로 잡혔고 5점은 마우스 손을 놓쳤다. 실측 전 시작값.
     min_points_in_area: int = 3
+    # 손바닥 점이 마우스 상자에서 이만큼(프레임 비율) 안이면 안(마우스 쥔 손). 2026-12-08 사진 측정:
+    # 마우스 쥔 손 0.020~0.055, 영역 밖 손 0.26 이상. area_margin(0.05)로는 0.055 짜리를 놓쳤다.
+    mouse_margin: float = 0.08
 
 
 @dataclass(frozen=True)
@@ -149,6 +154,12 @@ def _min_points(value: object) -> int:
     return value
 
 
+def _margin(key: str, value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value < MAX_MARGIN:
+        raise ValueError(f"규칙 설정 hands.{key} 는 0 이상 {MAX_MARGIN} 미만의 수여야 합니다: {value!r}")
+    return float(value)
+
+
 def _parse_profile(name: str, raw: Mapping) -> Profile:
     hands_raw = raw.get("hands", {}) or {}
     check_raw = raw.get("check", {}) or {}
@@ -163,6 +174,7 @@ def _parse_profile(name: str, raw: Mapping) -> Profile:
         ),
         area_margin=float(hands_raw.get("area_margin", defaults_h.area_margin)),
         min_points_in_area=_min_points(hands_raw.get("min_points_in_area", defaults_h.min_points_in_area)),
+        mouse_margin=_margin("mouse_margin", hands_raw.get("mouse_margin", defaults_h.mouse_margin)),
     )
     check = CheckRules(
         pass_hold_ms=_positive("check", "pass_hold_ms", check_raw.get("pass_hold_ms", defaults_c.pass_hold_ms)),

@@ -259,5 +259,6 @@ def test_phone_prediction_uses_configured_min_points():
     items = [img("p", "phone")]
     dets = {Path("p"): Detection("k", "phone", 0, 0, mouse=mouse, hands=(hand,))}
     assert predict_labels(items, dets, _profile())[0][Path("p")] == {"hand_out_one"}  # 안 1 + 안 보이는 손 1
-    strict = Profile(name="default", hands=replace(HandRules(), min_points_in_area=4))
+    # 손바닥이 마우스 상자에서 0.08 이라 마우스 여유에 걸리므로, 손 점 개수 기준만 보려고 마우스 여유는 끈다
+    strict = Profile(name="default", hands=replace(HandRules(), min_points_in_area=4, mouse_margin=0.0))
     assert predict_labels(items, dets, strict)[0][Path("p")] == {"hands_out"}
