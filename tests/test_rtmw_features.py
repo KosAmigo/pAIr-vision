@@ -53,6 +53,18 @@ def test_hands_use_score_and_wrist_mcp_midpoint():
     assert hands[0].score == pytest.approx(0.9)
 
 
+def test_hand_points_keep_only_confident_keypoints():
+    kps, scores = blank()
+    put_hand(kps, scores, 91, 100, 150, 0.9)
+    kps[91 + 12] = (200, 100)  # 가운뎃손가락 끝
+    scores[91 + 20] = 0.1  # 믿기 어려운 점은 빼야 한다
+    kps[91 + 20] = (390, 290)
+    (hand,) = hands_from_keypoints(kps, scores, W, H, threshold=0.5)
+    assert len(hand.points) == 20
+    assert (round(200 / W, 3), round(100 / H, 3)) in [(round(x, 3), round(y, 3)) for x, y in hand.points]
+    assert (round(390 / W, 3), round(290 / H, 3)) not in [(round(x, 3), round(y, 3)) for x, y in hand.points]
+
+
 def test_two_hands_sorted_by_score():
     kps, scores = blank()
     put_hand(kps, scores, 91, 50, 50, 0.6)

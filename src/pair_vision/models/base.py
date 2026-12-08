@@ -47,6 +47,9 @@ class HandDet:
     x: float
     y: float
     score: float = 1.0  # 손 검출 점수(0~1). 규칙은 점수 상위 2개만 쓴다.
+    # 손 점들(프레임 비율, 믿을 만한 점만). 영역 판정은 (x, y) 또는 이 점 중 하나라도 영역 안이면 안으로 본다.
+    # 마우스를 쥐면 손바닥 중심(x, y)은 마우스 뒤로 빠지고 손가락만 마우스 위에 있기 때문(2026-12-08 책상 사진 8장).
+    points: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,7 @@
 # 예전에는 OWLv2(CPU 한 번 약 3~6초) 때문에 주기를 30초로 늘렸다. Objects365 D-FINE 은 CPU 약 0.3초라 지금은 운영 값과 같다.
 # 규칙 값 (계약 §9, 모두 임시값 — 실측 M1~M6 뒤 조정). 배포 없이 이 파일만 바꿔 쓴다.
 # 이벤트의 rulesVersion 에는 아래 version 이 그대로 기록된다. 값을 바꾸면 version 도 올린다.
-version: "2026-12-08.1-cpu-local"
+version: "2026-12-08.2-cpu-local"
 
 profiles:
   default:
@@ -13,7 +13,8 @@ profiles:
       gap_tolerance_ms: 3000      # 정상으로 돌아와도 이 시간까지는 같은 상태로 이어 센다
       cooldown_ms: 10000          # 같은 규칙 재발 최소 간격 (직전 이벤트가 끝난 시점부터)
       unseen_hand_counts_as_out: true   # 설계 §7-2 D-5′: 안 보이는 손은 "밖"
-      area_margin: 0.05           # 키보드·마우스 박스 여유 마진 (프레임 비율)
+      area_margin: 0.05           # 키보드·마우스 박스 여유 마진 (프레임 비율). 손바닥 점에만 적용
+      min_points_in_area: 3       # 손 점이 상자(여유 없이) 안에 3개 이상이면 안(마우스를 쥐면 손바닥은 마우스 뒤로 빠짐). 실측 전 시작값
     check:
       pass_hold_ms: 3000          # 모든 항목이 연속으로 참이어야 하는 시간
       min_interval_ms: 500        # check 메시지 최소 간격 (최대 초당 2번)
