@@ -4,11 +4,14 @@
 - 규칙은 라벨마다 따로 센다. "보임" 관측이 들어올 때만 길이가 늘고, 마지막으로 보인 뒤 `gap_ms` 가
   지나면 끊긴 것으로 본다(D-FINE 처럼 몇 초 주기로만 검출해도 같은 규칙으로 센다).
 - 쿨다운은 이벤트가 끝난(마지막으로 보인) 시점부터.
+- 규칙에 `min_ratio` 가 있으면(웹캠) '안 맞음' 프레임도 센다. 이벤트가 나기 전에 구간의 맞음 비율이 그 아래로
+  떨어지면 구간을 버린다(모델 흔들림으로 맞음·안 맞음이 번갈아 와도 이벤트가 나지 않게). 판정 불가 프레임
+  (`feed(unknown=...)`)은 비율에 넣지 않는다. 이벤트가 난 뒤의 끝은 예전처럼 끊김 허용으로만 정한다.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from pair_vision.models.base import Box
 from pair_vision.rules.config import ObjectRule
@@ -48,6 +51,7 @@ class _Track:
         self.emitted = False
         self.max_score = 0.0
         self.samples = 0
+        self.misses = 0
         self.cooldown_until = 0
         self.last_t: int | None = None
         self.boxes: list[dict] = []
@@ -91,7 +95,7 @@ class _Track:
         if self.start_ms is not None and self.emitted:
             events.append(self._event(self.last_seen_ms - self.start_ms, final=True))
             self.cooldown_until = self.last_seen_ms + self.rule.cooldown_ms
-        self.start_ms, self.emitted, self.max_score, self.samples = None, False, 0.0, 0
+        self.start_ms, self.emitted, self.max_score, self.samples, self.misses = None, False, 0.0, 0, 0
         self.boxes = []
         self.extra = {}
         return events
@@ -122,6 +126,16 @@ class _Track:
             return self.close()
         return []
 
+    def missed(self, now_ms: int) -> list[RuleEvent]:
+        """조건이 판정됐는데 맞지 않은 프레임(min_ratio 규칙만). 이벤트 전이면 비율이 떨어질 때 구간을 버린다."""
+        events = self.tick(now_ms)
+        if self.start_ms is None or self.rule.min_ratio is None:
+            return events
+        self.misses += 1
+        if not self.emitted and self.samples / (self.samples + self.misses) < self.rule.min_ratio:
+            events += self.close()  # 이벤트 전이라 final 은 나가지 않고 구간만 비운다
+        return events
+
 
 class ObjectRuleEngine:
     def __init__(
@@ -141,9 +155,11 @@ class ObjectRuleEngine:
         present: Mapping[str, float],
         boxes: Mapping[str, Box] | None = None,
         extras: Mapping[str, Mapping[str, list[dict]]] | None = None,
+        unknown: Collection[str] = (),
     ) -> list[RuleEvent]:
         """present: 이번 프레임에서 보인 라벨 -> 점수. boxes: 라벨 -> 그 검출의 박스(증거사진 표시용, 없어도 된다).
         extras: 라벨 -> {이름: 이 프레임의 항목들}(웹캠 얼굴·어깨 좌표).
+        unknown: 이번 프레임에서 판정할 수 없던 라벨(얼굴·어깨가 안 잡힘). 맞음·안 맞음 어느 쪽으로도 세지 않는다.
         순서가 뒤집힌 프레임은 무시한다."""
         boxes = boxes or {}
         extras = extras or {}
@@ -154,8 +170,10 @@ class ObjectRuleEngine:
             track.last_t = recv_ms
             if label in present:
                 events += track.seen(recv_ms, present[label], boxes.get(label), extras.get(label))
-            else:
+            elif label in unknown:
                 events += track.tick(recv_ms)
+            else:
+                events += track.missed(recv_ms)
         return events
 
     def tick(self, now_ms: int) -> list[RuleEvent]:

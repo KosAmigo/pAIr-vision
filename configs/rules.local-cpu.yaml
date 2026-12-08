@@ -2,7 +2,7 @@
 # 예전에는 OWLv2(CPU 한 번 약 3~6초) 때문에 주기를 30초로 늘렸다. Objects365 D-FINE 은 CPU 약 0.3초라 지금은 운영 값과 같다.
 # 규칙 값 (계약 §9, 모두 임시값 — 실측 M1~M6 뒤 조정). 배포 없이 이 파일만 바꿔 쓴다.
 # 이벤트의 rulesVersion 에는 아래 version 이 그대로 기록된다. 값을 바꾸면 version 도 올린다.
-version: "2026-12-03.1-cpu-local"
+version: "2026-12-08.1-cpu-local"
 
 profiles:
   default:
@@ -31,6 +31,10 @@ profiles:
     # gap_ms(끊김 허용)만 서버가 초당 1장을 분석하므로 프레임 2~3장 간격(2.5초)으로 둔 가정값이다.
     webcam:
       calibration_min_samples: 3   # 프론트는 5. 초당 1장 x 3초 보정이면 4장쯤 모인다
+      # 흔들림 줄이기(2026-12-08): 기준선 근처에서 깜빡이며 고개·몸 돌림이 쉽게 나던 문제. 실측 전 시작값.
+      smooth_frames: 3     # 각도·어깨 값은 최근 3장 중앙값으로 판정(한 장 튐 무시)
+      release_ratio: 0.8   # 켜진 조건은 임계값 x 0.8 아래로 내려와야 꺼진다(예: 고개 25도에 켜지고 20도 아래에서 꺼짐)
+      min_ratio: 0.8       # 이벤트 구간 안에서 조건이 맞은 프레임이 80% 이상이어야 센다. 얼굴·어깨가 안 잡힌 프레임은 빼고 센다
       thresholds:
         yaw_deg: 25
         pitch_up_deg: 20

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -113,30 +114,93 @@ def angle_diff(a: float, b: float) -> float:
     return d
 
 
-def webcam_conditions(f: WebcamFeatures, b: WebcamBaseline, t: WebcamThresholds) -> dict[str, bool]:
-    cond = {"no_face": f.face_count == 0, "multi_face": f.face_count > 1}
+# 측정값 이름 -> 그 값으로 판정하는 조건들. 같은 묶음은 함께 잡히고 함께 없어진다(얼굴·눈·어깨).
+HEAD_MEASURES = ("d_yaw", "d_pitch")
+GAZE_MEASURES = ("d_gaze_x", "d_gaze_y")
+SHIFT_MEASURES = ("shift",)
+TURN_MEASURES = ("width_ratio", "d_tilt")
+
+
+def webcam_measures(f: WebcamFeatures, b: WebcamBaseline, t: WebcamThresholds) -> dict[str, float]:
+    """보정 자세 대비 차이값. 이번 프레임에서 잴 수 없는 값(얼굴·눈·어깨가 안 잡힘)은 넣지 않는다."""
+    m: dict[str, float] = {}
     if f.face_count >= 1 and f.yaw is not None and f.pitch is not None:
-        d_yaw = angle_diff(f.yaw, b.yaw)
-        d_pitch = angle_diff(f.pitch, b.pitch)
-        cond["head_turn"] = abs(d_yaw) > t.yaw_deg or d_pitch < -t.pitch_up_deg
-        cond["head_down"] = d_pitch > t.pitch_down_deg
+        m["d_yaw"] = angle_diff(f.yaw, b.yaw)
+        m["d_pitch"] = angle_diff(f.pitch, b.pitch)
     eyes_open = (f.blink if f.blink is not None else 0.0) < t.blink_ignore
     if f.face_count >= 1 and eyes_open and f.gaze_x is not None and f.gaze_y is not None:
-        cond["gaze_away"] = abs(f.gaze_x - b.gaze_x) > t.gaze_x or f.gaze_y - b.gaze_y > t.gaze_down
-    if b.shoulders is not None:
-        if f.shoulders is None:
-            cond["torso_shift"] = True
-        else:
-            shift = math.hypot(f.shoulders.cx - b.shoulders.cx, f.shoulders.cy - b.shoulders.cy)
-            cond["torso_shift"] = shift > t.torso_shift
-            # 몸돌림은 얼굴 크기로 정규화한 어깨 폭 비율로만 본다(거리 변화는 무시). 얼굴 기준이 없으면 판정하지 않는다.
-            ratio = normalized_shoulder_ratio(f, b)
-            if ratio is not None:
-                # 폭 변화(스케일 보정 뒤)와 어깨선 좌우 비대칭이 함께일 때만 몸돌림
-                width_off = ratio < t.torso_width_min or ratio > t.torso_width_max
-                asym = abs(f.shoulders.tilt_deg - b.tilt_deg) > t.torso_tilt_deg
-                cond["torso_turn"] = width_off and asym
+        m["d_gaze_x"] = f.gaze_x - b.gaze_x
+        m["d_gaze_y"] = f.gaze_y - b.gaze_y
+    # 어깨가 안 잡힌 프레임은 '몸 이동'이 아니라 판정 불가다(포즈 모델이 한 장 놓친 것). 자리 이탈은 no_face 가 잡는다.
+    if b.shoulders is not None and f.shoulders is not None:
+        m["shift"] = math.hypot(f.shoulders.cx - b.shoulders.cx, f.shoulders.cy - b.shoulders.cy)
+        # 몸돌림은 얼굴 크기로 정규화한 어깨 폭 비율로만 본다(거리 변화는 무시). 얼굴 기준이 없으면 판정하지 않는다.
+        ratio = normalized_shoulder_ratio(f, b)
+        if ratio is not None:
+            m["width_ratio"] = ratio
+            m["d_tilt"] = f.shoulders.tilt_deg - b.tilt_deg
+    return m
+
+
+def conditions_from_measures(
+    face_count: int, m: Mapping[str, float], t: WebcamThresholds, release: Mapping[str, float] | None = None
+) -> dict[str, bool]:
+    """차이값으로 조건을 만든다. release: 라벨 -> 임계값에 곱할 비율(켜져 있던 조건을 끄는 기준, 없으면 1)."""
+    k = dict(release or {})
+    cond = {"no_face": face_count == 0, "multi_face": face_count > 1}
+    if "d_yaw" in m:
+        r = k.get("head_turn", 1.0)
+        cond["head_turn"] = abs(m["d_yaw"]) > t.yaw_deg * r or m["d_pitch"] < -t.pitch_up_deg * r
+        cond["head_down"] = m["d_pitch"] > t.pitch_down_deg * k.get("head_down", 1.0)
+    if "d_gaze_x" in m:
+        r = k.get("gaze_away", 1.0)
+        cond["gaze_away"] = abs(m["d_gaze_x"]) > t.gaze_x * r or m["d_gaze_y"] > t.gaze_down * r
+    if "shift" in m:
+        cond["torso_shift"] = m["shift"] > t.torso_shift * k.get("torso_shift", 1.0)
+    if "width_ratio" in m:
+        # 폭 변화(스케일 보정 뒤)와 어깨선 좌우 비대칭이 함께일 때만 몸돌림. 끄는 기준은 기울기에만 둔다.
+        width_off = m["width_ratio"] < t.torso_width_min or m["width_ratio"] > t.torso_width_max
+        cond["torso_turn"] = width_off and abs(m["d_tilt"]) > t.torso_tilt_deg * k.get("torso_turn", 1.0)
     return cond
+
+
+def webcam_conditions(f: WebcamFeatures, b: WebcamBaseline, t: WebcamThresholds) -> dict[str, bool]:
+    """한 프레임만 보고 판정(흔들림 줄이기 없음). 판정할 수 없는 조건은 키가 없다."""
+    return conditions_from_measures(f.face_count, webcam_measures(f, b, t), t)
+
+
+class WebcamConditionTracker:
+    """응시자 한 명의 웹캠 조건 판정기: 한 장씩 튀는 값과 기준값 근처 깜빡임을 줄인다.
+
+    - 각도·어깨 차이값은 최근 `smooth_frames` 장의 중앙값으로 판정한다. 값이 안 잡힌 프레임이 오면 그 묶음의
+      기록을 비운다(사라지기 전 값을 다시 쓰지 않는다).
+    - 켜진 조건은 임계값 x `release_ratio` 아래로 내려와야 꺼진다.
+    """
+
+    _GROUPS = (HEAD_MEASURES, GAZE_MEASURES, SHIFT_MEASURES, TURN_MEASURES)
+
+    def __init__(self, baseline: WebcamBaseline, thresholds: WebcamThresholds, *, smooth_frames: int, release_ratio: float) -> None:
+        self.baseline, self.thresholds, self.release_ratio = baseline, thresholds, release_ratio
+        self._history: dict[str, deque[float]] = {
+            name: deque(maxlen=smooth_frames) for group in self._GROUPS for name in group
+        }
+        self._active: frozenset[str] = frozenset()
+
+    def update(self, f: WebcamFeatures) -> dict[str, bool]:
+        raw = webcam_measures(f, self.baseline, self.thresholds)
+        smoothed: dict[str, float] = {}
+        for group in self._GROUPS:
+            if group[0] not in raw:
+                for name in group:
+                    self._history[name].clear()
+                continue
+            for name in group:
+                self._history[name].append(raw[name])
+                smoothed[name] = statistics.median(self._history[name])
+        release = {label: self.release_ratio for label in self._active}
+        cond = conditions_from_measures(f.face_count, smoothed, self.thresholds, release)
+        self._active = frozenset(label for label, on in cond.items() if on)
+        return cond
 
 
 def build_baseline(

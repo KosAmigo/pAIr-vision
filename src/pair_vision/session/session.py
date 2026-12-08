@@ -16,9 +16,8 @@ from pair_vision.rules.hands import HandRuleEngine, RuleEvent
 from pair_vision.rules.objects import ObjectRuleEngine
 from pair_vision.rules.webcam import (
     WEBCAM_EVENT_TYPES,
-    WebcamBaseline,
+    WebcamConditionTracker,
     build_baseline,
-    webcam_conditions,
     webcam_extras,
 )
 
@@ -44,7 +43,7 @@ class Session:
         self.engine = HandRuleEngine(profile.hands)
         self.objects = ObjectRuleEngine(profile.objects)
         self.webcam_rules = ObjectRuleEngine(profile.webcam.rules, WEBCAM_EVENT_TYPES, with_boxes=False)
-        self._baseline: WebcamBaseline | None = None
+        self._webcam: WebcamConditionTracker | None = None  # 보정이 끝나면 기준 자세로 만든다
         self._calib_samples: list[WebcamFeatures] = []
         self.checker = CheckEvaluator(profile.check, profile.hands.area_margin)
         self.origin_ms: int | None = None  # 첫 휴대폰 프레임 recvMs (가짜 시나리오 기준점)
@@ -65,7 +64,7 @@ class Session:
         self.engine.reset()
         self.objects.reset()
         self.webcam_rules.reset()
-        self._baseline = None
+        self._webcam = None
         self._calib_samples = []
         self.checker.reset()
 
@@ -98,12 +97,13 @@ class Session:
         if self.calibration != "done":
             self._update_calibration(det)
             return SessionOutput()
-        if det.webcam is None or self._baseline is None:
+        if det.webcam is None or self._webcam is None:
             return SessionOutput()  # 분석 결과가 없는 프레임(모델 없음)은 "이상 없음"으로도 "이상"으로도 세지 않는다
-        cond = webcam_conditions(det.webcam, self._baseline, self.profile.webcam.thresholds)
+        cond = self._webcam.update(det.webcam)
         present = {label: 1.0 for label, active in cond.items() if active}
+        unknown = set(WEBCAM_EVENT_TYPES) - set(cond)  # 얼굴·어깨가 안 잡혀 판정 못 한 조건
         extras = webcam_extras(det.recv_ms, det.webcam, present)
-        return SessionOutput(events=self.webcam_rules.feed(det.recv_ms, present, extras=extras))
+        return SessionOutput(events=self.webcam_rules.feed(det.recv_ms, present, extras=extras, unknown=unknown))
 
     def _update_calibration(self, det: Detection) -> None:
         """보정: calibration_ms 동안 웹캠 특징을 모아 중앙값으로 기준 자세를 만든다.
@@ -129,7 +129,10 @@ class Session:
             )
             self._calib_start_ms, self._calib_samples = None, []
             return
-        self._baseline = baseline
+        w = self.profile.webcam
+        self._webcam = WebcamConditionTracker(
+            baseline, w.thresholds, smooth_frames=w.smooth_frames, release_ratio=w.release_ratio
+        )
         self.calibration = "done"
         log.info("세션 %s 보정 완료 (표본 %d장)", self.tag, collected)
         self._calib_samples = []

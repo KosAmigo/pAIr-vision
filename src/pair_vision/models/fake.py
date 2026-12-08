@@ -62,6 +62,7 @@ WEBCAM_STATES: dict[str, WebcamFeatures] = {
     "HEAD_DOWN": WebcamFeatures(1, 0.0, 35.0, 0.0, 0.0, 0.0, _SH),
     "GAZE_AWAY": WebcamFeatures(1, 0.0, 0.0, 0.7, 0.0, 0.0, _SH),
     "TORSO_SHIFT": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, Shoulders(0.75, 0.7, 0.4), _FACE),
+    "NO_SHOULDERS": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, None, _FACE),  # 포즈 모델이 어깨를 놓친 프레임
     "TORSO_TURN": WebcamFeatures(1, 0.0, 0.0, 0.0, 0.0, 0.0, Shoulders(0.5, 0.7, 0.2, tilt_deg=8.0), _FACE),
 }
 
