@@ -52,3 +52,40 @@ def test_min_points_in_area_config():
     for bad in (0, 1.5, True):
         with pytest.raises(ValueError, match="min_points_in_area"):
             parse({"min_points_in_area": bad})
+
+
+# 마우스를 쥔 손은 손바닥 점이 마우스 상자 바로 옆(사진 측정 0.020~0.055)에 있고 손 점은 1~2개만 상자 안이다.
+NEAR_MOUSE = HandDet("right", 0.94, 0.43, 0.9, points=((0.86, 0.43), (0.95, 0.44)))  # 손바닥이 상자에서 0.07
+KEYBOARD = Box(0.20, 0.40, 0.60, 0.70)
+MOUSE_MARGIN = 0.08
+
+
+def test_palm_next_to_mouse_counts_inside_with_mouse_margin():
+    assert not hand_in_area(NEAR_MOUSE, [MOUSE], MARGIN, MIN)
+    assert hand_in_area(NEAR_MOUSE, [MOUSE], MARGIN, MIN, mouse=MOUSE, mouse_margin=MOUSE_MARGIN)
+
+
+def test_mouse_margin_does_not_widen_keyboard():
+    near_keyboard = HandDet("left", 0.13, 0.55)  # 키보드 왼쪽 0.07 밖(무릎·옆에 둔 손)
+    assert not hand_in_area(near_keyboard, [KEYBOARD, MOUSE], MARGIN, MIN, mouse=MOUSE, mouse_margin=MOUSE_MARGIN)
+
+
+def test_hand_frame_and_entry_check_use_mouse_margin():
+    det = Detection("k", "phone", 1, 0, mouse=MOUSE, keyboard=KEYBOARD, hands=(NEAR_MOUSE,))
+
+    f = to_hand_frame(det, [KEYBOARD, MOUSE], MARGIN, MIN, mouse=MOUSE, mouse_margin=MOUSE_MARGIN)
+    items, _ = CheckEvaluator(CheckRules(), MARGIN, MIN, mouse_margin=MOUSE_MARGIN)._items_and_hints(det)
+
+    assert (f.inside, f.outside) == (1, 0)
+    assert items["rightHand"] is True
+
+
+def test_mouse_margin_config():
+    def parse(hands):
+        return parse_rules({"version": "v", "profiles": {"default": {"hands": hands}}}).profile("default").hands
+
+    assert parse({}).mouse_margin == 0.08
+    assert parse({"mouse_margin": 0.1}).mouse_margin == 0.1
+    for bad in (-0.1, 0.5, "x", True):
+        with pytest.raises(ValueError, match="mouse_margin"):
+            parse({"mouse_margin": bad})

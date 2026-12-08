@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pair_vision.models.base import Box, Detection
+from pair_vision.models.base import Box, Detection, HandDet
 from pair_vision.rules.config import CheckRules
 from pair_vision.rules.geometry import DEFAULT_MIN_POINTS, hand_in_area
 
@@ -26,10 +26,13 @@ def _edge_hints(prefix: str, box: Box | None) -> list[str]:
 
 
 class CheckEvaluator:
-    def __init__(self, rules: CheckRules, area_margin: float, min_points: int = DEFAULT_MIN_POINTS) -> None:
+    def __init__(
+        self, rules: CheckRules, area_margin: float, min_points: int = DEFAULT_MIN_POINTS, *, mouse_margin: float = 0.0
+    ) -> None:
         self._rules = rules
         self._margin = area_margin
         self._min_points = min_points
+        self._mouse_margin = mouse_margin
         self.reset()
 
     def reset(self) -> None:
@@ -57,10 +60,13 @@ class CheckEvaluator:
             "passed": hold >= self._rules.pass_hold_ms,
         }
 
+    def _inside(self, hand: HandDet, boxes: list[Box], mouse: Box | None) -> bool:
+        return hand_in_area(hand, boxes, self._margin, self._min_points, mouse=mouse, mouse_margin=self._mouse_margin)
+
     def _items_and_hints(self, det: Detection) -> tuple[dict[str, bool], list[str]]:
         boxes = [b for b in (det.keyboard, det.mouse) if b is not None]
-        left = any(h.side == "left" and hand_in_area(h, boxes, self._margin, self._min_points) for h in det.hands)
-        right = any(h.side == "right" and hand_in_area(h, boxes, self._margin, self._min_points) for h in det.hands)
+        left = any(h.side == "left" and self._inside(h, boxes, det.mouse) for h in det.hands)
+        right = any(h.side == "right" and self._inside(h, boxes, det.mouse) for h in det.hands)
         items = {
             "keyboard": det.keyboard is not None,
             "mouse": det.mouse is not None,
