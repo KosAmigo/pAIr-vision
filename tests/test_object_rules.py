@@ -112,7 +112,7 @@ def test_config_defaults_and_validation(rules):
     assert (p.objects["smartwatch"].min_ms, p.objects["smartwatch"].gap_ms) == (15000, 9000)
     assert p.check.smartwatch_hold_ms == 9000
     assert (rules.models.tablet_threshold, rules.models.smartwatch_threshold, rules.models.phone_threshold) == (0.3, 0.5, 0.25)
-    assert rules.version == "2026-12-09.2"
+    assert rules.version == "2026-12-09.3"
     assert rules.models.hand_threshold == 0.5 and rules.models.max_hands == 4
     base = {"version": "v", "profiles": {"default": {}}}
     with pytest.raises(ValueError, match="gap_ms"):

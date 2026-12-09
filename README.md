@@ -238,7 +238,7 @@ uv run python -m tools.eval.run eval --labels C:/dev/eval-photos/webcam.csv --au
 
 ## 규칙 값
 
-`configs/rules.default.yaml`(현재 `version` `2026-12-09.2`). 이 파일만 바꿔 쓰며 서버 코드 배포는 필요 없지만, 이미지에 들어 있으므로 이미지를 다시 빌드해야 켜기에 반영됩니다.
+`configs/rules.default.yaml`(현재 `version` `2026-12-09.3`). 이 파일만 바꿔 쓰며 서버 코드 배포는 필요 없지만, 이미지에 들어 있으므로 이미지를 다시 빌드해야 켜기에 반영됩니다.
 
 | 항목 | 값 |
 | --- | --- |
