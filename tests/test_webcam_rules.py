@@ -83,16 +83,33 @@ def test_real_rotation_is_caught_even_when_also_moving_closer():
 
 
 def test_width_change_without_shoulder_asymmetry_is_not_torso_turn():
-    # 폭만 줄고 어깨선 기울기 변화가 임계값(4도) 이하면 몸돌림이 아니다. 경계: 4도는 아니고 5도는 맞다
-    narrow = Shoulders(SH.cx, SH.cy, SH.width * 0.5)
+    # 폭이 조금(폭만 인정 기준과 torso_width_min 사이) 줄고 어깨선 기울기 변화가 임계값(4도) 이하면 몸돌림이 아니다.
+    # 경계: 4도는 아니고 5도는 맞다
+    w = SH.width * (T.torso_width_turn + T.torso_width_min) / 2
+    narrow = Shoulders(SH.cx, SH.cy, w)
     assert webcam_conditions(feat(shoulders=narrow), BASE, T)["torso_turn"] is False
-    assert webcam_conditions(feat(shoulders=Shoulders(SH.cx, SH.cy, SH.width * 0.5, tilt_deg=4.0)), BASE, T)["torso_turn"] is False
-    assert webcam_conditions(feat(shoulders=Shoulders(SH.cx, SH.cy, SH.width * 0.5, tilt_deg=5.0)), BASE, T)["torso_turn"] is True
+    assert webcam_conditions(feat(shoulders=Shoulders(SH.cx, SH.cy, w, tilt_deg=4.0)), BASE, T)["torso_turn"] is False
+    assert webcam_conditions(feat(shoulders=Shoulders(SH.cx, SH.cy, w, tilt_deg=5.0)), BASE, T)["torso_turn"] is True
+
+
+def test_much_narrower_shoulders_alone_are_torso_turn():
+    # 어깨선이 거의 수평인 채로 돌리면 기울기 변화가 없다. 폭이 torso_width_turn 아래면 기울기 없이도 몸돌림이다
+    below = Shoulders(SH.cx, SH.cy, SH.width * (T.torso_width_turn - 0.01))
+    above = Shoulders(SH.cx, SH.cy, SH.width * (T.torso_width_turn + 0.01))
+    assert webcam_conditions(feat(shoulders=below), BASE, T)["torso_turn"] is True
+    assert webcam_conditions(feat(shoulders=above), BASE, T)["torso_turn"] is False
+
+
+def test_wider_shoulders_alone_are_not_torso_turn():
+    # 넓어지는 쪽은 폭만으로 인정하지 않는다(몸을 돌리면 좁아진다)
+    wide = Shoulders(SH.cx, SH.cy, SH.width * (T.torso_width_max + 0.2))
+    assert webcam_conditions(feat(shoulders=wide), BASE, T)["torso_turn"] is False
 
 
 def test_tilt_is_compared_with_baseline_tilt():
     base = WebcamBaseline(yaw=2.0, pitch=5.0, gaze_x=0.0, gaze_y=0.0, shoulders=SH, tilt_deg=6.0, face_height=FACE_H)
-    narrow = Shoulders(SH.cx, SH.cy, SH.width * 0.5, tilt_deg=6.0)  # 처음부터 6도 기울어 있었다
+    # 처음부터 6도 기울어 있었다. 폭은 기울기가 필요한 범위(torso_width_turn~torso_width_min)에서 본다
+    narrow = Shoulders(SH.cx, SH.cy, SH.width * (T.torso_width_turn + T.torso_width_min) / 2, tilt_deg=6.0)
     assert webcam_conditions(feat(shoulders=narrow), base, T)["torso_turn"] is False
 
 
@@ -356,6 +373,8 @@ MEASURED_TORSO = [
     # (사진, shift, width_ratio, d_tilt, 기대 라벨)
     ("person1 body_rotated", 0.015, 0.768, -3.613, "torso_turn"),
     ("person2 torso_turn_1", 0.024, 0.789, 3.346, "torso_turn"),
+    ("person2 torso_turn_2 (기울기 없음)", 0.030, 0.719, -0.300, "torso_turn"),
+    ("person2 torso_turn_2 가장 넓게 잡힌 변형", 0.030, 0.750, 0.300, "torso_turn"),
     ("person2 torso_shift_1", 0.120, 1.040, 17.654, "torso_shift"),
     ("몸 안 움직인 사진 최대 shift", 0.018, 1.0, 0.0, None),
     ("몸 안 움직인 사진 최소 폭 + 최대 기울기", 0.0, 0.971, 1.88, None),
@@ -376,3 +395,8 @@ def test_default_torso_release_stays_above_still_photos(rules):
     w = rules.profile("default").webcam
     assert w.thresholds.torso_shift * w.release_ratio > 0.018
     assert w.thresholds.torso_tilt_deg * w.release_ratio > 1.88
+
+
+def test_width_turn_must_not_exceed_width_min():
+    with pytest.raises(ValueError, match="torso_width_turn"):
+        parse_rules({"version": "v", "profiles": {"default": {"webcam": {"thresholds": {"torso_width_turn": 0.9, "torso_width_min": 0.85}}}}})
