@@ -137,3 +137,18 @@ def test_lap_hands_make_hands_out_frame():
     items, _ = CheckEvaluator(CheckRules(), MARGIN, MIN, mouse_margin=MOUSE_MARGIN)._items_and_hints(det)
     assert (f.inside, f.outside) == (0, 1)
     assert items["rightHand"] is False
+
+
+# 가림 0.2 변형(desk/normal/distractors): 가림 상자가 키보드 아래쪽을 덮어 키보드 상자가 짧게(아래 끝 0.49) 잡히고,
+# 키보드 위 왼손도 일부 가려 점수가 낮다(0.59). 손 점 21개 중 8개만 상자 안이지만 정상 사진이다.
+SHORT_KEYBOARD = Box(0.20, 0.28, 0.60, 0.49)
+OCCLUDED_TYPING_HAND = HandDet("left", 0.46, 0.62, 0.59, points=(
+    (0.5, 0.66), (0.5, 0.62), (0.48, 0.57), (0.46, 0.52), (0.42, 0.49), (0.43, 0.55), (0.41, 0.5), (0.39, 0.48),
+    (0.37, 0.46), (0.42, 0.57), (0.4, 0.51), (0.38, 0.48), (0.35, 0.46), (0.4, 0.57), (0.38, 0.52), (0.36, 0.49),
+    (0.34, 0.47), (0.39, 0.57), (0.36, 0.53), (0.35, 0.5), (0.34, 0.49),
+))
+
+
+def test_low_score_hand_keeps_point_count_rule_for_keyboard():
+    # 점수가 낮은(일부 가려진) 손은 손 점이 추정값이라 비율을 믿지 않고 예전처럼 손 점 3개 이상이면 안으로 본다
+    assert hand_in_area(OCCLUDED_TYPING_HAND, [SHORT_KEYBOARD, MOUSE], MARGIN, MIN, mouse=MOUSE, mouse_margin=MOUSE_MARGIN)
