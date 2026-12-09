@@ -89,7 +89,7 @@ def test_streaming_pipeline_makes_signed_hands_out_event(make_env, auth):
             assert wait_for(lambda: core.pipeline.processed > before)
     assert wait_for(lambda: len(rec.requests) >= 1)
     body = json.loads(rec.requests[0].content)
-    assert (body["type"], body["durationMs"], body["rulesVersion"]) == ("HANDS_OUT", 7000, "2026-12-08.5")
+    assert (body["type"], body["durationMs"], body["rulesVersion"]) == ("HANDS_OUT", 7000, "2026-12-09.1")
 
 
 def test_one_frame_in_flight_per_slot_and_newest_waiting_frame_wins(make_env, auth):
