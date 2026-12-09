@@ -21,6 +21,7 @@ from pair_vision.rules.webcam import (
     WebcamThresholds,
     angle_diff,
     build_baseline,
+    conditions_from_measures,
     webcam_conditions,
 )
 from pair_vision.session.session import Session
@@ -348,3 +349,30 @@ def test_webcam_stability_config_validation():
                 {"min_ratio": 0}, {"min_ratio": 1.5}):
         with pytest.raises(ValueError, match=next(iter(bad))):
             parse(bad)
+
+
+# 2026-12-08 평가 사진 실측값(원본). 기본 설정 기준값이 몸돌림·몸이동은 잡고 몸을 안 움직인 사진은 넘기는지 본다.
+MEASURED_TORSO = [
+    # (사진, shift, width_ratio, d_tilt, 기대 라벨)
+    ("person1 body_rotated", 0.015, 0.768, -3.613, "torso_turn"),
+    ("person2 torso_turn_1", 0.024, 0.789, 3.346, "torso_turn"),
+    ("person2 torso_shift_1", 0.120, 1.040, 17.654, "torso_shift"),
+    ("몸 안 움직인 사진 최대 shift", 0.018, 1.0, 0.0, None),
+    ("몸 안 움직인 사진 최소 폭 + 최대 기울기", 0.0, 0.971, 1.88, None),
+    ("가림 변형: 기울기만 크게 튐", 0.0, 0.905, 5.25, None),
+]
+
+
+@pytest.mark.parametrize(("name", "shift", "ratio", "tilt", "label"), MEASURED_TORSO, ids=[m[0] for m in MEASURED_TORSO])
+def test_default_torso_thresholds_against_measured_photos(rules, name, shift, ratio, tilt, label):
+    t = rules.profile("default").webcam.thresholds
+    cond = conditions_from_measures(1, {"shift": shift, "width_ratio": ratio, "d_tilt": tilt}, t)
+    on = {k for k in ("torso_shift", "torso_turn") if cond[k]}
+    assert on == ({label} if label else set())
+
+
+def test_default_torso_release_stays_above_still_photos(rules):
+    """켜진 조건이 꺼지는 기준(임계값 x release_ratio)도 몸 안 움직인 사진 값보다 위여야 한다."""
+    w = rules.profile("default").webcam
+    assert w.thresholds.torso_shift * w.release_ratio > 0.018
+    assert w.thresholds.torso_tilt_deg * w.release_ratio > 1.88
