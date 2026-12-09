@@ -226,6 +226,11 @@ def _parse_webcam(raw: Mapping) -> WebcamRules:
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
             raise ValueError(f"규칙 설정 webcam.thresholds.{key} 는 0 보다 커야 합니다: {value!r}")
         values[key] = float(value)
+    if values["torso_width_turn"] > values["torso_width_min"]:
+        raise ValueError(
+            f"규칙 설정 webcam.thresholds.torso_width_turn({values['torso_width_turn']}) 은 "
+            f"torso_width_min({values['torso_width_min']}) 이하여야 합니다"
+        )
     rules_raw = raw.get("rules", {}) or {}
     unknown = set(rules_raw) - set(WEBCAM_EVENT_TYPES)
     if unknown:

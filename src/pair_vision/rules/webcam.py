@@ -76,6 +76,9 @@ class WebcamThresholds:
     torso_width_min: float = 0.72
     torso_width_max: float = 1.35
     torso_tilt_deg: float = 4.0  # 몸돌림 인정에 필요한 어깨선 기울기 변화(도). 처음 값이라 실측으로 조정한다
+    # 서버에만 있는 값: 폭 비율이 이보다 작으면 기울기 변화 없이도 몸돌림. 어깨선이 수평인 채로 돌리는 경우.
+    # torso_width_min 이하여야 한다. 기본값은 보수적으로 낮게, 실측 값은 설정 파일에 둔다
+    torso_width_turn: float = 0.6
 
 
 @dataclass(frozen=True)
@@ -158,9 +161,11 @@ def conditions_from_measures(
     if "shift" in m:
         cond["torso_shift"] = m["shift"] > t.torso_shift * k.get("torso_shift", 1.0)
     if "width_ratio" in m:
-        # 폭 변화(스케일 보정 뒤)와 어깨선 좌우 비대칭이 함께일 때만 몸돌림. 끄는 기준은 기울기에만 둔다.
+        # 폭 변화(스케일 보정 뒤)와 어깨선 좌우 비대칭이 함께이면 몸돌림. 끄는 기준은 기울기에만 둔다.
+        # 폭이 torso_width_turn 보다 더 좁아지면 기울기 없이도 몸돌림(어깨선이 수평인 채로 돌린 경우)
         width_off = m["width_ratio"] < t.torso_width_min or m["width_ratio"] > t.torso_width_max
-        cond["torso_turn"] = width_off and abs(m["d_tilt"]) > t.torso_tilt_deg * k.get("torso_turn", 1.0)
+        tilted = abs(m["d_tilt"]) > t.torso_tilt_deg * k.get("torso_turn", 1.0)
+        cond["torso_turn"] = (width_off and tilted) or m["width_ratio"] < t.torso_width_turn
     return cond
 
 
