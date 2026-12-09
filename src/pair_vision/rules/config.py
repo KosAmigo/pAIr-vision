@@ -21,7 +21,8 @@ class HandRules:
     cooldown_ms: int = 10000
     unseen_hand_counts_as_out: bool = True
     area_margin: float = 0.05
-    # 손바닥 점이 여유 안에 없어도, 손 점이 키보드·마우스 상자(여유 없이) 안에 이만큼 있으면 안(마우스를 쥔 손).
+    # 손바닥 점이 여유 안에 없어도, 손 점이 마우스 상자(여유 없이) 안에 이만큼 있으면 안(마우스를 쥔 손).
+    # 키보드 상자는 개수 대신 손 점 비율(geometry.KEYBOARD_MIN_POINTS_RATIO)로 본다.
     # 2026-12-08 책상 사진 8장: 1점은 키보드 옆에 둔 손이 안으로 잡혔고 5점은 마우스 손을 놓쳤다. 실측 전 시작값.
     min_points_in_area: int = 3
     # 손바닥 점이 마우스 상자에서 이만큼(프레임 비율) 안이면 안(마우스 쥔 손). 2026-12-08 사진 측정:
