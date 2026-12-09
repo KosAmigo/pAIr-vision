@@ -19,7 +19,7 @@ from pathlib import Path
 
 from pair_vision.models.base import PHONE, Detection
 from pair_vision.models.batch import BatchBackend, Job, pad_bucket
-from pair_vision.models.postprocess import best_objects, extra_objects
+from pair_vision.models.postprocess import coco_best, extra_objects
 from pair_vision.models.real import RealDetector
 from pair_vision.rules.config import ModelRules
 
@@ -153,7 +153,7 @@ class RealBatchBackend(RealDetector, BatchBackend):
         elif stage == "dfine":
             results = self.coco_batch(self._dfine_inputs(jobs), [j.state["size"] for j in jobs])
             for job, found in zip(jobs, results, strict=True):
-                self._last_coco[job.frame.key] = best_objects(found)
+                self._last_coco[job.frame.key] = tuple(found)
                 self._coco_cadence.mark(job.frame.key, job.frame.recv_ms)
         elif stage == "obj365":
             results = self.obj365_batch(self._dfine_inputs(jobs), [j.state["size"] for j in jobs])
@@ -218,7 +218,8 @@ class RealBatchBackend(RealDetector, BatchBackend):
             return Detection(key=f.key, channel=f.channel, seq=f.seq, recv_ms=f.recv_ms,
                              webcam=self._rtmw.webcam_from(st["poses"], width, height))
         hands = self._rtmw.hands_from(st["poses"][0], width, height)
-        best = self._last_coco.get(f.key, {})  # 처리 중에 세션이 끝나(forget) 지워졌을 수 있다
+        # 처리 중에 세션이 끝나(forget) 지워졌을 수 있다. 마우스는 규칙이 쓰는 손(점수 상위 2개)을 보고 고른다
+        best = coco_best(self._last_coco.get(f.key, ()), hands[:2])
         obj365 = st.get("obj365", [])
         extra = extra_objects(best, obj365, best["mouse"].box if "mouse" in best else None)
         return Detection(
