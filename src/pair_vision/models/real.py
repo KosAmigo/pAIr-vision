@@ -23,14 +23,14 @@ from pair_vision.models.base import PHONE, Detection, Detector, Frame, HandDet, 
 from pair_vision.models.lock import load_lock, verify_lock
 from pair_vision.models.postprocess import (
     COCO_LABELS,
-    Cadence,
-    StageTimer,
+    OBJ365_LABELS,
     RTMW_DET_FILE,
     RTMW_POSE_FILE,
-    OBJ365_LABELS,
-    best_per_label,
-    extra_objects,
+    Cadence,
+    StageTimer,
+    best_objects,
     box_in_image,
+    extra_objects,
     merge_close_hands,
 )
 from pair_vision.models.webcam_features import webcam_features
@@ -100,7 +100,9 @@ class RealDetector(Detector):
         r = self._rules
         self._rtmw = None
         if rtmw:  # 손·얼굴·몸을 GPU 한 모델(RTMW)로
-            from pair_vision.models.rtmw import RtmwBackend  # onnxruntime·rtmlib 는 이 백엔드를 쓸 때만 필요
+            from pair_vision.models.rtmw import (
+                RtmwBackend,  # onnxruntime·rtmlib 는 이 백엔드를 쓸 때만 필요
+            )
 
             self._rtmw = RtmwBackend(self._dir, r)
             self._rtmw.load()
@@ -185,7 +187,7 @@ class RealDetector(Detector):
         self._timed("decode", t)
         if self._coco_cadence.due(frame.key, frame.recv_ms) or frame.key not in self._last_coco:
             t = time.perf_counter()
-            self._last_coco[frame.key] = best_per_label(self._detect_coco(image))
+            self._last_coco[frame.key] = best_objects(self._detect_coco(image))
             self._coco_cadence.mark(frame.key, frame.recv_ms)  # 성공했을 때만 갱신(실패하면 다음 프레임에 다시)
             self._timed("dfine", t)
         best = self._last_coco[frame.key]
