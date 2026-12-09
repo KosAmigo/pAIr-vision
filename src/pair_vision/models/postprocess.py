@@ -105,6 +105,33 @@ def best_objects(objects: Iterable[ObjectDet], mouse: Box | None = None) -> dict
     return best_per_label(o for o in found if not _is_mouse_pad(o, mouse))
 
 
+# 손 점(또는 손바닥 점)이 마우스 상자에서 이만큼 안에 있으면 '손이 닿은 마우스'로 본다(상자 밖 거리, 가로·세로 중 큰 쪽).
+# 2026-12-08 휴대폰 사진 40장의 0.4 이상 마우스 후보 측정: 진짜 마우스는 0~0.002, 마우스로 잘못 잡힌 이어폰 케이스 등은
+# 0.105~0.145, 손을 뗀 사진의 진짜 마우스는 0.229 이상. 두 무리 사이 가운데쯤으로 둔다.
+MOUSE_HAND_REACH = 0.05
+
+
+def _hand_reaches(box: Box, hands: Iterable[HandDet]) -> bool:
+    reach = box.expanded(MOUSE_HAND_REACH)
+    return any(reach.contains(x, y) for h in hands for x, y in ((h.x, h.y), *h.points))
+
+
+def _pick_mouse(mice: Sequence[ObjectDet], hands: Sequence[HandDet]) -> ObjectDet | None:
+    """마우스 후보 중 손이 닿은 것의 최고점, 없으면 전체 최고점. 이어폰 케이스처럼 마우스로 잘못 잡힌 물체가
+    손 밑 진짜 마우스보다 점수가 높게 나오는 일이 있어서다(earbuds_glasses_0: 0.913 대 0.893)."""
+    touched = [m for m in mice if _hand_reaches(m.box, hands)]
+    return max(touched or mice, key=lambda m: m.score, default=None)
+
+
+def coco_best(objects: Iterable[ObjectDet], hands: Iterable[HandDet]) -> dict[str, ObjectDet]:
+    """COCO 검출에서 라벨별 하나씩 고른다. 마우스는 손 위치를 보고 먼저 고르고, 나머지는 그 마우스로
+    마우스패드를 거른 뒤 최고점."""
+    found = tuple(objects)
+    mouse = _pick_mouse([o for o in found if o.label == "mouse"], tuple(hands))
+    rest = best_objects((o for o in found if o.label != "mouse"), mouse.box if mouse is not None else None)
+    return rest if mouse is None else {**rest, "mouse": mouse}
+
+
 def extra_objects(coco_best: dict[str, ObjectDet], obj365: Iterable[ObjectDet], mouse: Box | None) -> tuple[ObjectDet, ...]:
     """키보드·마우스 외에 Detection.objects 로 넘길 물체. Objects365 결과도 마우스패드를 빼고 라벨별 최고점을 고른다."""
     kept = best_objects(obj365, mouse)

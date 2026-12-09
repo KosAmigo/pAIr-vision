@@ -20,6 +20,7 @@ from pair_vision.models.postprocess import (
     best_objects,
     best_per_label,
     box_in_image,
+    coco_best,
     extra_objects,
     merge_close_hands,
 )
@@ -141,3 +142,54 @@ def test_best_objects_without_mouse_keeps_everything() -> None:
     pad_note = ObjectDet("note", 0.45, Box(0.63, 0.18, 0.96, 0.38))
 
     assert best_objects([pad_note]) == {"note": pad_note}
+
+
+# earbuds_glasses_0 (2026-12-08): 이어폰 케이스(0.913)가 손 밑 진짜 마우스(0.893)보다 점수가 높았다.
+EARBUD_CASE = ObjectDet("mouse", 0.913, Box(0.107, 0.596, 0.236, 0.704))
+HELD_MOUSE = ObjectDet("mouse", 0.893, Box(0.671, 0.281, 0.757, 0.319))
+RIGHT_HAND = HandDet("right", 0.80, 0.30, 0.9, points=((0.80, 0.30), (0.72, 0.30), (0.70, 0.31)))
+LEFT_HAND = HandDet("left", 0.48, 0.585, 0.9, points=((0.48, 0.585), (0.42, 0.60)))
+
+
+def test_coco_best_prefers_mouse_under_hand_over_higher_scored_far_one() -> None:
+    best = coco_best([EARBUD_CASE, HELD_MOUSE], [LEFT_HAND, RIGHT_HAND])
+
+    assert best["mouse"] == HELD_MOUSE
+
+
+def test_coco_best_keeps_highest_score_when_no_mouse_near_hand() -> None:
+    far_hand = HandDet("left", 0.5, 0.9, 0.9, points=((0.5, 0.9),))
+
+    assert coco_best([HELD_MOUSE, EARBUD_CASE], [far_hand])["mouse"] == EARBUD_CASE
+
+
+def test_coco_best_keeps_highest_score_without_hands() -> None:
+    assert coco_best([EARBUD_CASE, HELD_MOUSE], [])["mouse"] == EARBUD_CASE
+
+
+def test_coco_best_keeps_highest_score_among_mice_near_hand() -> None:
+    tight = ObjectDet("mouse", 0.742, Box(0.713, 0.244, 0.804, 0.297))
+    loose = ObjectDet("mouse", 0.477, Box(0.697, 0.245, 0.831, 0.379))
+
+    assert coco_best([loose, tight], [RIGHT_HAND])["mouse"] == tight
+
+
+def test_coco_best_uses_palm_when_hand_has_no_points() -> None:
+    palm_only = HandDet("right", 0.72, 0.30)
+
+    assert coco_best([EARBUD_CASE, HELD_MOUSE], [palm_only])["mouse"] == HELD_MOUSE
+
+
+def test_coco_best_picks_other_labels_by_score() -> None:
+    notes = [ObjectDet("note", 0.4, Box(0, 0, 1, 1)), ObjectDet("note", 0.9, Box(0, 0, 0.5, 0.5))]
+
+    assert coco_best(notes, [RIGHT_HAND]) == {"note": notes[1]}
+
+
+def test_coco_best_drops_mouse_pad_note_around_mouse_chosen_by_hand() -> None:
+    pad = ObjectDet("note", 0.30, Box(0.63, 0.19, 0.95, 0.38))  # 손 밑 마우스를 품은 마우스패드
+    real_note = ObjectDet("note", 0.25, Box(0.05, 0.70, 0.30, 0.95))
+
+    best = coco_best([EARBUD_CASE, HELD_MOUSE, pad, real_note], [RIGHT_HAND])
+
+    assert best == {"mouse": HELD_MOUSE, "note": real_note}

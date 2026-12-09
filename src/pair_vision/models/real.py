@@ -28,7 +28,7 @@ from pair_vision.models.postprocess import (
     RTMW_POSE_FILE,
     Cadence,
     StageTimer,
-    best_objects,
+    coco_best,
     box_in_image,
     extra_objects,
     merge_close_hands,
@@ -65,7 +65,8 @@ class RealDetector(Detector):
         self._verify = verify
         self._obj365_cadence = Cadence(rules.obj365_interval_ms)
         self._coco_cadence = Cadence(rules.dfine_interval_ms)
-        self._last_coco: dict[str, dict[str, ObjectDet]] = {}  # 세션별 직전 D-FINE 결과(주기 사이에 재사용)
+        # 세션별 직전 D-FINE 후보 전체(주기 사이에 재사용). 마우스는 프레임마다 그 프레임의 손을 보고 고른다
+        self._last_coco: dict[str, tuple[ObjectDet, ...]] = {}
         self._timer = StageTimer()
         self._webcam_frames: dict[str, int] = {}  # 웹캠 프레임 수(포즈를 N 프레임마다만 돌리려고)
         self._last_pose: dict[str, object] = {}  # 직전 포즈 랜드마크(사이 프레임에서 재사용)
@@ -187,13 +188,13 @@ class RealDetector(Detector):
         self._timed("decode", t)
         if self._coco_cadence.due(frame.key, frame.recv_ms) or frame.key not in self._last_coco:
             t = time.perf_counter()
-            self._last_coco[frame.key] = best_objects(self._detect_coco(image))
+            self._last_coco[frame.key] = tuple(self._detect_coco(image))
             self._coco_cadence.mark(frame.key, frame.recv_ms)  # 성공했을 때만 갱신(실패하면 다음 프레임에 다시)
             self._timed("dfine", t)
-        best = self._last_coco[frame.key]
         t = time.perf_counter()
         hands = self._rtmw.hands(np.asarray(image)) if self._rtmw is not None else self._detect_hands(image)
         self._timed("hands", t)
+        best = coco_best(self._last_coco[frame.key], hands[:2])  # 규칙이 쓰는 손(점수 상위 2개)만 본다
         obj365: list[ObjectDet] = []
         if self._obj365_cadence.due(frame.key, frame.recv_ms):
             t = time.perf_counter()
