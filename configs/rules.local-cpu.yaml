@@ -44,10 +44,10 @@ profiles:
         gaze_x: 0.45
         gaze_down: 0.45
         blink_ignore: 0.5
-        torso_shift: 0.12
-        torso_width_min: 0.72
+        torso_shift: 0.10    # 2026-12-08 측정(원본+변형): 몸 안 움직인 사진 최대 0.018(가림 제외), 몸이동 최소 0.116. 0.12 면 0.120 사진을 놓침. 끄는 기준 0.08
+        torso_width_min: 0.85  # 같은 측정: 몸 안 움직인 사진 최소 0.97(가림 변형 0.905), 몸돌림 0.65~0.83. 0.72 면 0.75~0.79 사진을 놓침
         torso_width_max: 1.35
-        torso_tilt_deg: 4.0
+        torso_tilt_deg: 2.5    # 같은 측정: 몸 안 움직인 사진 원본 최대 1.2도(변형 1.9도), 몸돌림 3.3~5.6도. 끄는 기준 2.0도. 폭 조건과 함께여야 켜진다
       rules:
         no_face:     { min_ms: 2000, gap_ms: 2500, cooldown_ms: 8000 }
         multi_face:  { min_ms: 1000, gap_ms: 2500, cooldown_ms: 8000 }
