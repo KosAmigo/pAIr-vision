@@ -2,6 +2,13 @@
 
 pAIr 온라인 시험의 **카메라 감독용 GPU 추론 서버**입니다. 웹캠·휴대폰 사진을 AI로 분석하고, 이상 상태가 이어지면 백엔드에 알립니다. 모델은 의심 구간을 고를 뿐, 확정과 기각은 사람이 합니다.
 
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)
+![ONNX](https://img.shields.io/badge/ONNX_Runtime_GPU-005CED?logo=onnx&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![RunPod](https://img.shields.io/badge/RunPod-673AB7)
+
 ---
 
 ## 한눈에 보기
@@ -12,7 +19,6 @@ pAIr 온라인 시험의 **카메라 감독용 GPU 추론 서버**입니다. 웹
 | **웹캠** | 얼굴 없음 · 여러 명 · 고개 돌림 · 고개 숙임 · 몸 이동 · 몸 돌림 |
 | **휴대폰** | 손이 키보드·마우스 밖 · 노트 · 태블릿 · 스마트워치 |
 | **동작 위치** | RunPod GPU Pod (관리자가 콘솔 버튼으로 켜고 끔) |
-| **기술** | Python, FastAPI, PyTorch, ONNX Runtime GPU, Docker, RunPod |
 | **지키는 것** | S3·DB 접근 없음 · 사진 디스크 저장 없음 · 사진·키·서명 로그 없음 |
 
 ## 동작 흐름
