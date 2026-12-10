@@ -1,6 +1,6 @@
 # 규칙 값 (계약 §9, 모두 임시값 — 실측 M1~M6 뒤 조정). 배포 없이 이 파일만 바꿔 쓴다.
 # 이벤트의 rulesVersion 에는 아래 version 이 그대로 기록된다. 값을 바꾸면 version 도 올린다.
-version: "2026-12-09.4"   # 몸돌림: 어깨 폭 비율이 torso_width_turn(0.78) 아래면 기울기 없이도 켬. .3: 마우스 후보: 손이 닿은 마우스 후보(손 점이 상자+0.05 안) 중 최고점. .2: 무릎 손: 키보드 상자는 손 점 75% 이상(점수 0.75 미만 손은 3개). .1: 몸돌림·몸이동 기준 낮춤(torso_shift 0.10, width_min 0.85, tilt 2.5). 2026-12-08.5: 마우스 쥔 손: hands.mouse_margin 0.08. .4: 빈 의자 얼굴 오탐: face_threshold 0.5→0.8. .3: 웹캠 각도 기준 낮춤(yaw 20, 위 8, 아래 15). .2: 손 영역 판정: 손 점 3개 이상이 키보드·마우스 상자 안이면 안(마우스 쥔 손). .1: 웹캠 흔들림 줄이기
+version: "2026-12-09.5"   # 포스트잇: Objects365 Notepaper 도 노트(note_threshold 같이 씀). .4: 몸돌림: 어깨 폭 비율이 torso_width_turn(0.78) 아래면 기울기 없이도 켬. .3: 마우스 후보: 손이 닿은 마우스 후보(손 점이 상자+0.05 안) 중 최고점. .2: 무릎 손: 키보드 상자는 손 점 75% 이상(점수 0.75 미만 손은 3개). .1: 몸돌림·몸이동 기준 낮춤(torso_shift 0.10, width_min 0.85, tilt 2.5). 2026-12-08.5: 마우스 쥔 손: hands.mouse_margin 0.08. .4: 빈 의자 얼굴 오탐: face_threshold 0.5→0.8. .3: 웹캠 각도 기준 낮춤(yaw 20, 위 8, 아래 15). .2: 손 영역 판정: 손 점 3개 이상이 키보드·마우스 상자 안이면 안(마우스 쥔 손). .1: 웹캠 흔들림 줄이기
 
 profiles:
   default:
@@ -62,7 +62,7 @@ profiles:
 models:
   keyboard_threshold: 0.3    # D-FINE-s, 휴대폰 프레임마다
   mouse_threshold: 0.4
-  note_threshold: 0.3        # D-FINE-s COCO book (설계 §7-3 에 값 없음: 측정 때 쓴 0.3)
+  note_threshold: 0.3        # D-FINE-s COCO book(노트) + Objects365 Notepaper(포스트잇, 0.44~0.52) 둘 다. 설계 §7-3 에 값 없음: 측정 때 쓴 0.3
   tablet_threshold: 0.3      # D-FINE-s Objects365 (2026-12-03 실험: 태블릿 0.32~0.72)
   smartwatch_threshold: 0.5  # Objects365 Watch (있음 0.73~0.79, 없는 사진 검출 없음)
   phone_threshold: 0.25      # Objects365 Cell Phone, 다른 휴대폰(이벤트 유형 없음 - 기록만, 점수 0.24~0.43 으로 약함)

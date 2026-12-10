@@ -15,7 +15,8 @@ RTMW_POSE_FILE = "rtmw/rtmw-dw-l-m_256x192.onnx"
 # D-FINE(COCO) 라벨 -> 서버 라벨. 노트는 COCO book.
 COCO_LABELS = {"keyboard": "keyboard", "mouse": "mouse", "book": "note"}
 # D-FINE(Objects365) 라벨 -> 서버 라벨 (2026-12-03, OWLv2 대신). 다른 휴대폰은 이벤트 유형 없이 기록만.
-OBJ365_LABELS = {"Tablet": "tablet", "Watch": "smartwatch", "Cell Phone": "phone"}
+# Notepaper 는 COCO book 이 못 잡는 포스트잇용(2026-12-09 휴대폰 원본: 포스트잇 0.44·0.52, 노트 없는 사진 18장 0.00).
+OBJ365_LABELS = {"Tablet": "tablet", "Watch": "smartwatch", "Cell Phone": "phone", "Notepaper": "note"}
 
 
 class Cadence:
@@ -133,6 +134,8 @@ def coco_best(objects: Iterable[ObjectDet], hands: Iterable[HandDet]) -> dict[st
 
 
 def extra_objects(coco_best: dict[str, ObjectDet], obj365: Iterable[ObjectDet], mouse: Box | None) -> tuple[ObjectDet, ...]:
-    """키보드·마우스 외에 Detection.objects 로 넘길 물체. Objects365 결과도 마우스패드를 빼고 라벨별 최고점을 고른다."""
+    """키보드·마우스 외에 Detection.objects 로 넘길 물체. Objects365 결과도 마우스패드를 빼고 라벨별 최고점을 고른다.
+    두 모델이 같은 라벨을 내면(노트: COCO book·Objects365 Notepaper) 점수 높은 하나만 남긴다."""
     kept = best_objects(obj365, mouse)
-    return tuple(o for o in (*coco_best.values(), *kept.values()) if o.label not in ("keyboard", "mouse"))
+    merged = best_per_label((*coco_best.values(), *kept.values()))
+    return tuple(o for o in merged.values() if o.label not in ("keyboard", "mouse"))

@@ -2,7 +2,7 @@
 # 예전에는 OWLv2(CPU 한 번 약 3~6초) 때문에 주기를 30초로 늘렸다. Objects365 D-FINE 은 CPU 약 0.3초라 지금은 운영 값과 같다.
 # 규칙 값 (계약 §9, 모두 임시값 — 실측 M1~M6 뒤 조정). 배포 없이 이 파일만 바꿔 쓴다.
 # 이벤트의 rulesVersion 에는 아래 version 이 그대로 기록된다. 값을 바꾸면 version 도 올린다.
-version: "2026-12-09.4-cpu-local"
+version: "2026-12-09.5-cpu-local"
 
 profiles:
   default:

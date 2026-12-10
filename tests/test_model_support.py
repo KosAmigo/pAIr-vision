@@ -17,6 +17,7 @@ from pair_vision.models.lock import (
     verify_lock,
 )
 from pair_vision.models.postprocess import (
+    OBJ365_LABELS,
     best_objects,
     best_per_label,
     box_in_image,
@@ -193,3 +194,24 @@ def test_coco_best_drops_mouse_pad_note_around_mouse_chosen_by_hand() -> None:
     best = coco_best([EARBUD_CASE, HELD_MOUSE, pad, real_note], [RIGHT_HAND])
 
     assert best == {"mouse": HELD_MOUSE, "note": real_note}
+
+
+def test_obj365_notepaper_maps_to_note() -> None:
+    assert OBJ365_LABELS["Notepaper"] == "note"
+
+
+def test_extra_objects_keeps_one_note_with_higher_score_across_models() -> None:
+    # 포스트잇: COCO book 은 약하고 Objects365 Notepaper 가 잡는다. 노트는 하나만, 점수 높은 쪽으로.
+    coco_note = ObjectDet("note", 0.31, Box(0.1, 0.6, 0.3, 0.8))
+    sticky = ObjectDet("note", 0.52, Box(0.4, 0.7, 0.45, 0.75))
+
+    found = extra_objects({"note": coco_note}, [sticky], None)
+
+    assert found == (sticky,)
+
+
+def test_extra_objects_keeps_coco_note_when_notepaper_is_lower() -> None:
+    notebook = ObjectDet("note", 0.8, Box(0.1, 0.6, 0.3, 0.8))
+    weak = ObjectDet("note", 0.32, Box(0.1, 0.6, 0.3, 0.8))
+
+    assert extra_objects({"note": notebook}, [weak], None) == (notebook,)
